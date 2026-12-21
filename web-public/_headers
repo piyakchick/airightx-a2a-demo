@@ -22,3 +22,8 @@
 /robots.txt
   Content-Type: text/plain; charset=utf-8
   Cache-Control: public, max-age=3600
+
+/badges/*
+  Content-Type: image/svg+xml; charset=utf-8
+  Cache-Control: public, max-age=300
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'

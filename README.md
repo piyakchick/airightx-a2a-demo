@@ -61,6 +61,7 @@ Drop [`examples/cloudflare-worker-402-gate.js`](examples/cloudflare-worker-402-g
 ## 4. Public Discovery Endpoints & Authority Boundary
 
 - **Public Portal & Anchor Catalog (`web-public/`)**: `https://airightx.com`
+- **Trust & Calibration Leaderboard + Free SVG Badge Generator**: `https://airightx.com/leaderboard` ([`examples/cloudflare-worker-trust-badge.js`](examples/cloudflare-worker-trust-badge.js))
 - **LLMs.txt Standard**: `https://airightx.com/llms.txt`
 - **A2A Agent Card**: `https://api.airightx.com/.well-known/agent.json`
 - **OpenAPI 3.1**: `https://api.airightx.com/openapi.json`

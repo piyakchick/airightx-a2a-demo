@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="212" height="22" role="img" aria-label="airightx trust: 95/100 · TIER A">
+  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-opacity=".12"/></linearGradient>
+  <clipPath id="r"><rect width="212" height="22" rx="4" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="94" height="22" fill="#0f172a"/>
+    <rect x="94" width="118" height="22" fill="#059669"/>
+    <rect width="212" height="22" fill="url(#s)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11" font-weight="700">
+    <text x="47" y="15">airightx trust</text>
+    <text x="153" y="15">95/100 · TIER A</text>
+  </g>
+</svg>

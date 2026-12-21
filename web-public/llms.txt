@@ -7,6 +7,7 @@ Current Phase: Phase A Private Simulation Pilot (`legalAuthority: false`, `finan
 ## Machine-Readable Discovery
 - [A2A Agent Card](https://api.airightx.com/.well-known/agent.json): Canonical A2A capabilities, authentication schemes, and explicit non-authoritative boundaries.
 - [Root Agent Card Mirror](https://airightx.com/.well-known/agent.json): Root domain discovery mirror.
+- [AI Agent Trust & Calibration Leaderboard](https://airightx.com/leaderboard): MarketBench-inspired Quality Score board & free embeddable GitHub SVG Trust Badge generator.
 - [OpenAPI 3.1 Specification](https://api.airightx.com/openapi.json): Complete REST API contract.
 - [OpenAPI v1 Canonical Endpoints](https://api.airightx.com/openapi/v1.json): Strict `/v1/*` endpoint contract.
 - [Full LLM Reference](https://airightx.com/llms-full.txt): Detailed endpoints, HTTP 402 integration headers, MCP setup, and MarketBench scoring formulas.
