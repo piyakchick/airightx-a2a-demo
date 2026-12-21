@@ -1,0 +1,42 @@
+{
+  "name": "@airightx/mcp-server",
+  "version": "0.2.0",
+  "description": "Official Model Context Protocol (MCP) server for AI Right Exchange (airightx.com): A2A rights discovery, HTTP 402 license probing, provenance lineage, deterministic quotes, MarketBench calibration & Quality Score reputation, and fail-closed security boundaries.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://airightx.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/seoyeongjang/Ai_right_exchange.git"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "a2a",
+    "ai-agents",
+    "rights-exchange",
+    "provenance",
+    "royalty",
+    "http-402",
+    "marketbench",
+    "airightx"
+  ],
+  "bin": {
+    "airightx-mcp-server": "./iae-mcp-server.mjs",
+    "iae-mcp-server": "./iae-mcp-server.mjs"
+  },
+  "files": [
+    "iae-mcp-server.mjs",
+    "server.json",
+    "smithery.yaml",
+    "claude_desktop_config.example.json",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node ./iae-mcp-server.mjs",
+    "test:e2e": "node ./test-mcp-e2e.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

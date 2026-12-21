@@ -1,0 +1,48 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.airightx/mcp-server",
+  "description": "Fail-closed A2A rights registry, HTTP 402 license discovery, deterministic quoting, provenance lineage, and MarketBench-inspired agent calibration/reputation MCP server for airightx.com.",
+  "status": "active",
+  "version": "0.2.0",
+  "repository": {
+    "url": "https://github.com/seoyeongjang/Ai_right_exchange",
+    "source": "github"
+  },
+  "websiteUrl": "https://airightx.com",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@airightx/mcp-server",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "IAE_API_BASE_URL",
+          "description": "AI Right Exchange API base URL (default: https://api.airightx.com)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "IAE_TENANT_ID",
+          "description": "Tenant workspace UUID for authenticated operations (not required for public discovery or HTTP 402 probing).",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "IAE_BEARER_TOKEN",
+          "description": "Short-lived OIDC JWT or delegated bearer token (never echoed in MCP tool outputs).",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "IAE_MCP_READ_ONLY",
+          "description": "Set to 'true' to block all audited write tools while preserving read-only discovery, calibration, and reputation tools.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}
