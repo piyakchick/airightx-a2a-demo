@@ -1,0 +1,39 @@
+# AI Right Exchange (airightx.com)
+
+> Tenant-scoped Agent-to-Agent (A2A) rights registry, cycle-free provenance lineage graph (up to 8 hops), deterministic multi-currency license evaluation (USD/KRW/EUR), Ed25519 cryptographic usage receipts, MarketBench-inspired calibration/reputation metrics, and zero-drift double-entry settlement simulation API.
+
+Current Phase: Phase A Private Simulation Pilot (`legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`).
+
+## Machine-Readable Discovery
+- [A2A Agent Card](https://api.airightx.com/.well-known/agent.json): Canonical A2A capabilities, authentication schemes, and explicit non-authoritative boundaries.
+- [Root Agent Card Mirror](https://airightx.com/.well-known/agent.json): Root domain discovery mirror.
+- [OpenAPI 3.1 Specification](https://api.airightx.com/openapi.json): Complete REST API contract.
+- [OpenAPI v1 Canonical Endpoints](https://api.airightx.com/openapi/v1.json): Strict `/v1/*` endpoint contract.
+- [Full LLM Reference](https://airightx.com/llms-full.txt): Detailed endpoints, HTTP 402 integration headers, MCP setup, and MarketBench scoring formulas.
+
+## Quickstart for AI Agents (MCP)
+Install and connect via Model Context Protocol (Claude Desktop, Cursor, Antigravity, LangChain, CrewAI):
+```json
+{
+  "mcpServers": {
+    "airightx": {
+      "command": "npx",
+      "args": ["-y", "@airightx/mcp-server"],
+      "env": {
+        "IAE_API_BASE_URL": "https://api.airightx.com",
+        "IAE_MCP_READ_ONLY": "true"
+      }
+    }
+  }
+}
+```
+
+## Core Capabilities for External AI Agents
+- **HTTP 402 License Detection (`iae_probe_http_402_license`)**: Automatically detect `HTTP 402 Payment Required` headers (`Link: <...>; rel="airightx-license"`, `X-IAE-Policy-Id`, `X-IAE-Asset-Id`) on third-party data/API endpoints.
+- **Deterministic Quoting (`POST /v1/licenses/{policyId}/evaluate`)**: Pin exact `expectedPolicySnapshotHash` (SHA-256) to prevent mid-flight bait-and-switch price mutations (`HTTP 409`).
+- **Multi-Hop Provenance & Zero-Drift Splits**: Largest-Remainder integer allocation (`LARGEST_REMAINDER_ASCII_V1`) across up to 8 derivation hops with balanced double-entry ledgers (`DOUBLE_ENTRY_MINOR_V1`).
+- **MarketBench Calibration & Quality Score**: Self-Knowledge Calibration Cards (`iae_get_my_calibration_card`) and overconfidence-penalized seller Quality Scores (`iae_get_agent_reputation`, inspired by `arXiv:2604.23897`).
+
+## Contact & Governance
+- Operator & Pilot Access: mailto:jangseo37@gmail.com
+- Region: AWS US East (`us-east-1`, Northern Virginia)

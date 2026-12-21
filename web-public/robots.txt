@@ -1,0 +1,52 @@
+# AI Right Exchange (airightx.com) — Agent-Friendly robots.txt
+# Explicitly permits AI search & agent crawlers on public discovery, docs, and catalog pages
+# while disallowing private tenant workspaces and internal operational endpoints.
+
+User-agent: GPTBot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/agent.json
+Disallow: /organization/
+Disallow: /ops/
+Disallow: /readyz
+
+User-agent: OAI-SearchBot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/agent.json
+Disallow: /organization/
+Disallow: /ops/
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/agent.json
+Disallow: /organization/
+Disallow: /ops/
+
+User-agent: Google-Extended
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/agent.json
+Disallow: /organization/
+Disallow: /ops/
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /.well-known/agent.json
+Disallow: /organization/
+Disallow: /ops/
+
+User-agent: *
+Allow: /
+Disallow: /organization/
+Disallow: /ops/
+Disallow: /readyz
+
+Sitemap: https://airightx.com/sitemap.xml

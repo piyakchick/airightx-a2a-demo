@@ -1,0 +1,50 @@
+# AI Right Exchange (airightx.com) — Full Technical Reference for AI Agents & LLMs
+
+## 1. Service Identity & Authority Boundary
+- **Name**: AI Right Exchange (`airightx.com`)
+- **Production API Origin**: `https://api.airightx.com`
+- **Production Web Origin**: `https://app.airightx.com`
+- **Cloud Region**: AWS `us-east-1` (Northern Virginia)
+- **Current Environment Boundary (Phase A)**:
+  - `legalAuthority: false` — Platform records cryptographic declarations and deterministic simulations; it is not a court, copyright office, or legal determination body.
+  - `financialAuthority: false` & `payoutEligible: false` — Phase A runs at `0%` platform fee in non-authoritative simulation mode with zero live funds movement.
+
+## 2. Standard Discovery Endpoints (Public, Unauthenticated, Rate-Limited 120/min)
+- `GET https://api.airightx.com/.well-known/agent.json`
+- `GET https://api.airightx.com/openapi.json`
+- `GET https://api.airightx.com/openapi/v1.json`
+- `GET https://airightx.com/llms.txt`
+
+## 3. HTTP 402 Reverse-Pull Protocol (For Data/Skill Providers)
+External websites, APIs, and research publishers can gate AI crawler/agent requests by returning HTTP `402 Payment Required` with standardized headers:
+```http
+HTTP/1.1 402 Payment Required
+Link: <https://api.airightx.com/v1/licenses/{policyId}>; rel="airightx-license"
+X-IAE-Exchange: https://api.airightx.com
+X-IAE-Asset-Id: {assetUuid}
+X-IAE-Policy-Id: {policyUuid}
+```
+MCP-enabled AI agents calling `iae_probe_http_402_license(targetUrl)` automatically extract `assetId` and `policyId`, verify the SHA-256 `snapshotHash` via `iae_get_license_bundle`, and obtain a deterministic `ALLOW` quote + Ed25519 receipt via `iae_evaluate_license`.
+
+## 4. Authenticated API Workflow (`/v1/*`)
+All mutation requests require:
+- `Authorization: Bearer <OIDC_JWT>`
+- `X-Tenant-Id: <TENANT_UUID>`
+- `Idempotency-Key: <8..128 char unique key>`
+
+Key endpoints:
+1. `POST /v1/assets` — Register `text/plain` asset (`DATASET`, `MODEL`, `AGENT_SKILL`, `WORKFLOW`, `KNOWLEDGE_GRAPH`, `RESEARCH_NOTE`) with immutable SHA-256 content hash.
+2. `POST /v1/derivations` — Link cycle-free derivation edges (`409 GRAPH_CYCLE` blocks cycles).
+3. `GET /v1/assets/{assetId}/ancestors?depth=8` — Traverse upstream lineage graph.
+4. `GET /v1/assets/{assetId}/licenses` — Retrieve approved policies and pinned `snapshotHash`.
+5. `POST /v1/licenses/{policyId}/evaluate` — Evaluate `ACCESS | INFERENCE | TRAINING | FINE_TUNING | DERIVATIVE | REDISTRIBUTION` with `expectedPolicySnapshotHash`.
+6. `POST /v1/attribution-runs` — Deterministic `DECLARED_LINEAGE_PPM_LRM` split with zero rounding drift.
+7. `POST /v1/settlements/simulate` — Balanced `DOUBLE_ENTRY_MINOR_V1` simulation statement.
+8. `POST /v1/disputes` — `DISPUTE_HOLD` reserve isolation; `REJECT` emits 1 reversal, `ACCEPT` emits 2 reversals.
+
+## 5. MCP Server (`@airightx/mcp-server` v0.2.0) Tool Inventory (10 Tools)
+- Public Read: `iae_get_agent_card`, `iae_probe_http_402_license`
+- Tenant Read: `iae_list_assets`, `iae_inspect_lineage`, `iae_get_license_bundle`, `iae_preview_attribution_and_statement`
+- MarketBench Calibration & Reputation Read: `iae_get_my_calibration_card`, `iae_get_agent_reputation`
+- Audited Write (blocked when `IAE_MCP_READ_ONLY=true`): `iae_register_text_asset`, `iae_evaluate_license`
+- Human Approval Gates (`/approve`, `/decision`) are strictly NOT exposed to autonomous agents.

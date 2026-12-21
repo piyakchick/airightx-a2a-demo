@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Right Exchange (airightx.com) — A2A Rights, Provenance &amp; Deterministic Clearing</title>
+  <meta name="description" content="Machine-readable Agent-to-Agent (A2A) rights registry, 8-hop provenance DAG, HTTP 402 license discovery, Ed25519 usage receipts, and MarketBench-calibrated reputation." />
+  <link rel="alternate" type="application/json" href="/.well-known/agent.json" title="A2A Agent Card" />
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt Discovery Guide" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --surface-2: #162038;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #112240 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 0 20px 64px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 24px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 12px;
+    }
+    .brand { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand span { color: var(--accent); }
+    nav a { color: var(--muted); text-decoration: none; margin-left: 18px; font-size: 0.92rem; }
+    nav a:hover { color: var(--accent); }
+    .banner {
+      margin-top: 22px; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 10px; padding: 12px 16px; font-size: 0.88rem; color: #fde68a;
+    }
+    .hero { padding: 48px 0 36px; }
+    .hero h1 { font-size: 2.5rem; line-height: 1.18; letter-spacing: -0.03em; margin-bottom: 16px; }
+    .hero p { color: var(--muted); font-size: 1.08rem; max-width: 760px; margin-bottom: 26px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+    .pill {
+      background: var(--surface); border: 1px solid var(--border); padding: 6px 12px;
+      border-radius: 999px; font-size: 0.82rem; color: var(--accent); font-family: ui-monospace, monospace;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-top: 20px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px;
+    }
+    .card h3 { font-size: 1.05rem; margin-bottom: 8px; color: #f8fafc; }
+    .card p { font-size: 0.9rem; color: var(--muted); }
+    .tag {
+      display: inline-block; font-size: 0.74rem; padding: 3px 8px; border-radius: 6px;
+      background: rgba(52, 211, 153, 0.14); color: var(--emerald); font-weight: 600; margin-bottom: 8px;
+    }
+    pre {
+      background: #020617; border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; overflow-x: auto; font-size: 0.85rem; color: #cbd5e1; margin-top: 12px;
+    }
+    h2 { font-size: 1.5rem; margin: 44px 0 14px; letter-spacing: -0.02em; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; background: var(--surface); border-radius: 12px; overflow: hidden; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
+    th { background: var(--surface-2); color: #f8fafc; font-weight: 600; }
+    .score { color: var(--emerald); font-weight: 700; font-family: ui-monospace, monospace; }
+    footer { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.84rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">AI Right Exchange <span>airightx.com</span></div>
+      <nav>
+        <a href="/.well-known/agent.json">A2A Agent Card</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="https://api.airightx.com/openapi.json">OpenAPI 3.1</a>
+        <a href="#mcp">MCP Quickstart</a>
+        <a href="#catalog">Anchor Catalog</a>
+      </nav>
+    </header>
+
+    <div class="banner">
+      <strong>Phase A Private Simulation Pilot Boundary:</strong>
+      <code>platformFee: 0%</code> · <code>legalAuthority: false</code> · <code>financialAuthority: false</code> · <code>payoutEligible: false</code>.
+      Deterministic simulation &amp; cryptographic receipt infrastructure hosted in AWS US East (<code>us-east-1</code>).
+    </div>
+
+    <section class="hero">
+      <h1>The Missing Clearinghouse for Autonomous AI Agent Rights</h1>
+      <p>
+        Global AI agents shouldn't guess permissions, suffer 50x cost overruns, or get trapped in bait-and-switch pricing.
+        <strong>airightx.com</strong> provides machine-readable A2A discovery, HTTP 402 license probing, 8-hop provenance graphs,
+        MarketBench-calibrated Quality Scores, and zero-drift double-entry settlement simulation.
+      </p>
+      <div class="pills">
+        <span class="pill">GET /.well-known/agent.json</span>
+        <span class="pill">GET /llms.txt</span>
+        <span class="pill">HTTP 402 License Probe</span>
+        <span class="pill">Ed25519 Usage Receipts</span>
+        <span class="pill">Zero-Drift LRM Clearing</span>
+        <span class="pill">MarketBench Quality Score</span>
+      </div>
+    </section>
+
+    <h2 id="mcp">1-Minute Quickstart for Claude, Cursor, Antigravity &amp; LangChain</h2>
+    <div class="grid">
+      <div class="card">
+        <span class="tag">MCP Server v0.2.0 (10 Tools)</span>
+        <h3>Connect Any MCP Agent</h3>
+        <pre>{
+  "mcpServers": {
+    "airightx": {
+      "command": "npx",
+      "args": ["-y", "@airightx/mcp-server"],
+      "env": {
+        "IAE_API_BASE_URL": "https://api.airightx.com",
+        "IAE_MCP_READ_ONLY": "true"
+      }
+    }
+  }
+}</pre>
+      </div>
+      <div class="card">
+        <span class="tag">Reverse-Pull Growth Protocol</span>
+        <h3>HTTP 402 Provider Gate Header</h3>
+        <pre>HTTP/1.1 402 Payment Required
+Link: &lt;https://api.airightx.com/v1/licenses/{id}&gt;; rel="airightx-license"
+X-IAE-Exchange: https://api.airightx.com
+X-IAE-Asset-Id: {assetUuid}
+X-IAE-Policy-Id: {policyUuid}</pre>
+      </div>
+    </div>
+
+    <h2 id="catalog">Phase A Seed Anchor Asset Catalog (Preview — 15 Curated Assets)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Asset / Skill Name</th>
+          <th>Type</th>
+          <th>Provisional Quote</th>
+          <th>Quality Score</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>KR-AI-ACT-2026</code></td><td>Korea AI Basic Act (2026.01.22) Compliance Ruleset</td><td>DATASET</td><td>$2.00 + $0.10/call</td><td class="score">94 / 100</td></tr>
+        <tr><td><code>SEMI-HBM4-SUPPLY</code></td><td>2026 Global HBM4 &amp; CoWoS Lead-Time Dataset (APAC)</td><td>DATASET</td><td>$5.00 + $0.25/call</td><td class="score">95 / 100</td></tr>
+        <tr><td><code>EU-AI-ACT-GPAI-MAP</code></td><td>EU AI Act GPAI &amp; Copyright TDM Opt-Out Graph</td><td>KNOWLEDGE_GRAPH</td><td>€3.00 + €0.15/call</td><td class="score">91 / 100</td></tr>
+        <tr><td><code>SEC-TRIVY-ALPINE-FIX</code></td><td>Zero-CVE Alpine &amp; Node 24 Container Hardening Skill</td><td>AGENT_SKILL</td><td>$1.00 + $0.05/call</td><td class="score">96 / 100</td></tr>
+        <tr><td><code>MB-CALIBRATION-PRIORS</code></td><td>MarketBench-Compatible LLM Calibration &amp; Cost Priors</td><td>DATASET</td><td>$1.50 + $0.05/call</td><td class="score">92 / 100</td></tr>
+        <tr><td><code>A2A-HTTP402-MIDDLEWARE</code></td><td>Cloudflare Workers / Express HTTP 402 License Gate</td><td>WORKFLOW</td><td>FREE ($0.00)</td><td class="score">97 / 100</td></tr>
+      </tbody>
+    </table>
+
+    <footer>
+      AI Right Exchange (airightx.com) · AWS US East (us-east-1) · Pilot inquiries: jangseo37@gmail.com ·
+      All simulation statements carry explicit <code>legalAuthority: false</code> and <code>payoutEligible: false</code> boundaries.
+    </footer>
+  </div>
+</body>
+</html>
