@@ -395,22 +395,22 @@
         Discover HTTP 402 licenses, select calibrated MarketBench sellers, block mid-flight 409 price tampers, and settle multi-hop royalties with $0.00 drift.
       </p>
       <div class="hero-actions">
-        <button class="pill-cta pill-black" id="heroPlayCta" type="button">▶ Watch 30s Agent Demo</button>
+        <button class="pill-cta pill-black" id="heroPlayCta" type="button">▶ Watch Live Agent Demo (2×)</button>
         <a class="pill-cta pill-gray" href="#sandbox">Try Live Simulator →</a>
       </div>
 
       <div class="hero-video-stage">
-        <video id="overviewVideo" playsinline preload="metadata" poster="/assets/airightx-agent-demo-poster.png">
-          <source src="/assets/airightx-agent-demo-30s.webm" type="video/webm" />
-          Your browser does not support WebM video. <a href="/assets/airightx-agent-demo-30s.webm">Download the 30s AI Agent demo</a>.
+        <video id="overviewVideo" playsinline preload="metadata" poster="/assets/airightx-agent-demo-poster.png?v=2">
+          <source src="/assets/airightx-agent-demo-30s.webm?v=2" type="video/webm" />
+          Your browser does not support WebM video. <a href="/assets/airightx-agent-demo-30s.webm?v=2">Download the 2× AI Agent demo</a>.
         </video>
-        <button class="play-overlay" id="videoPlayOverlay" type="button" aria-label="Play 30-second AI Agent user demo video">
+        <button class="play-overlay" id="videoPlayOverlay" type="button" aria-label="Play 2x speed AI Agent user demo video">
           <span class="play-circle" aria-hidden="true">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="margin-left:3px;">
               <polygon points="6,4 20,12 6,20"></polygon>
             </svg>
           </span>
-          <span class="play-caption" id="playCaption">Watch 30s Live AI Agent User Demo</span>
+          <span class="play-caption" id="playCaption">Watch Live AI Agent Demo (15s · 2×)</span>
         </button>
       </div>
     </section>
@@ -744,7 +744,7 @@ curl -i https://airightx.com/api/demo/402-feed
     if (overviewVideo) {
       overviewVideo.addEventListener("ended", () => {
         overviewVideo.controls = false;
-        if (playCaption) playCaption.textContent = "↺ Replay 30s Live AI Agent User Demo";
+        if (playCaption) playCaption.textContent = "↺ Replay Live AI Agent Demo (15s · 2×)";
         if (playOverlay) playOverlay.classList.remove("is-hidden");
       });
     }

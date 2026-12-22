@@ -10,6 +10,7 @@
   <meta property="og:description" content="Why IEEE-754 floats break agent marketplaces and how airightx.com clears USD/KRW/EUR splits across 8 derivation hops with $0.00 drift." />
   <meta property="og:image" content="https://airightx.com/assets/airightx-og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#ffffff" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
   <script type="application/ld+json">
   {
@@ -23,35 +24,65 @@
   }
   </script>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; background: #070b14; color: #e2e8f0; line-height: 1.72; padding: 0 20px 72px; }
-    .wrap { max-width: 820px; margin: 0 auto; }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; border-bottom: 1px solid #1e293b; flex-wrap: wrap; gap: 10px; }
-    header a { color: #94a3b8; text-decoration: none; font-size: 0.9rem; margin-left: 14px; }
-    header a:hover { color: #38bdf8; }
-    .brand { font-weight: 800; color: #f8fafc; margin-left: 0 !important; font-size: 1.1rem; }
-    .tag { display: inline-block; margin-top: 30px; font-family: ui-monospace, monospace; font-size: 0.8rem; color: #7dd3fc; background: rgba(56,189,248,0.14); padding: 4px 10px; border-radius: 999px; }
-    h1 { font-size: 2.15rem; line-height: 1.22; margin: 14px 0 16px; letter-spacing: -0.025em; }
-    h2 { font-size: 1.38rem; margin: 36px 0 12px; color: #f8fafc; }
-    p { color: #cbd5e1; margin-bottom: 16px; }
-    pre { background: #020617; border: 1px solid #1e293b; border-radius: 10px; padding: 16px; overflow-x: auto; font-size: 0.84rem; color: #7dd3fc; margin: 14px 0 18px; }
-    .cta { margin-top: 34px; background: #0f172a; border: 1px solid #26344f; border-radius: 14px; padding: 22px; }
-    a.link { color: #38bdf8; }
+    :root { --ink:#0a0a0c; --muted:#52525b; --subtle:#71717a; --border:#e4e4e7; --blue:#0284c7; --soft:#f4f5f7; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:#ffffff; color:var(--ink); line-height:1.72; -webkit-font-smoothing:antialiased; }
+    .site-header { position:sticky; top:0; z-index:50; background:rgba(255,255,255,0.86); backdrop-filter:blur(16px); border-bottom:1px solid rgba(228,228,231,0.7); }
+    .header-inner { max-width:1120px; margin:0 auto; padding:0 24px; height:68px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+    .brand { display:inline-flex; align-items:center; gap:10px; text-decoration:none; color:var(--ink); font-weight:800; font-size:1.15rem; letter-spacing:-0.03em; }
+    .nav-right { display:flex; align-items:center; gap:26px; }
+    .nav-links { display:flex; align-items:center; gap:24px; }
+    .nav-links a { text-decoration:none; color:var(--muted); font-size:0.9rem; font-weight:500; }
+    .nav-links a:hover, .nav-links a.active { color:var(--ink); font-weight:700; }
+    .pill-cta { display:inline-flex; align-items:center; padding:9px 18px; border-radius:999px; font-size:0.88rem; font-weight:600; text-decoration:none; background:var(--ink); color:#ffffff; }
+    .hero-wrap { padding:14px 18px 0; }
+    .hero-canvas { background:linear-gradient(180deg,#f8f7f3 0%,#f1f0ea 100%); border-radius:0 0 32px 32px; padding:52px 24px 48px; text-align:center; }
+    .eyebrow { display:inline-block; font-size:0.76rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--blue); margin-bottom:12px; }
+    .hero-canvas h1 { max-width:780px; margin:0 auto 14px; font-size:clamp(1.85rem,3.6vw,2.75rem); font-weight:800; line-height:1.14; letter-spacing:-0.035em; }
+    .hero-meta { font-size:0.9rem; color:var(--subtle); }
+    .article { max-width:780px; margin:0 auto; padding:64px 24px 80px; }
+    .article h2 { font-size:1.5rem; font-weight:800; letter-spacing:-0.025em; margin:42px 0 14px; }
+    .article p { color:#3f3f46; margin-bottom:18px; font-size:1.01rem; }
+    .article code { font-family:ui-monospace,Consolas,monospace; font-size:0.86em; background:var(--soft); padding:2px 6px; border-radius:6px; color:var(--ink); }
+    pre { background:#0b0f19; color:#e2e8f0; border-radius:16px; padding:20px 22px; overflow-x:auto; font-family:ui-monospace,Consolas,monospace; font-size:0.84rem; line-height:1.62; margin:18px 0 28px; }
+    .cta-dark { background:#08080a; color:#ffffff; border-radius:24px; padding:30px; margin-top:44px; }
+    .cta-dark p { color:#a1a1aa; margin:8px 0 0; }
+    .cta-dark a { color:#38bdf8; text-decoration:none; font-weight:600; }
+    .guide-nav { display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-top:36px; padding-top:24px; border-top:1px solid var(--border); }
+    .guide-nav a { color:var(--ink); font-weight:600; text-decoration:none; font-size:0.92rem; }
+    .footer-reveal { background:linear-gradient(180deg,#ffffff 0%,#eef5ff 100%); padding:44px 24px; border-top:1px solid rgba(10,10,12,0.06); text-align:center; font-size:0.85rem; color:var(--subtle); }
+    @media (max-width:860px) { .nav-links { display:none; } }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <a class="brand" href="/">AI right · airightx.com</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/leaderboard">Leaderboard</a>
-        <a href="/guides/marketbench-ai-agent-markets/">MarketBench Guide</a>
-        <a href="/guides/http-402-ai-crawler-monetization/">HTTP 402 Guide</a>
-      </nav>
-    </header>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><path d="M 46 16 C 34 11 16 14 16 32 C 16 50 34 53 46 48 M 17 32 L 45 32" fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>AI right</span>
+      </a>
+      <div class="nav-right">
+        <nav class="nav-links">
+          <a href="/#sandbox">Live Sandbox</a>
+          <a href="/#developers">Developers</a>
+          <a href="/#research" class="active">Research</a>
+          <a href="/#security">Security</a>
+          <a href="/leaderboard">Leaderboard</a>
+        </nav>
+        <a class="pill-cta" href="/#pilot">Join Pilot</a>
+      </div>
+    </div>
+  </header>
 
-    <span class="tag">SYSTEMS &amp; LEDGER ARCHITECTURE · DOUBLE_ENTRY_MINOR_V1</span>
-    <h1>Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Math &amp; Double-Entry Reversals</h1>
+  <div class="hero-wrap">
+    <section class="hero-canvas">
+      <span class="eyebrow">Ledger Architecture · DOUBLE_ENTRY_MINOR_V1</span>
+      <h1>Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Math &amp; Dispute Reversals</h1>
+      <div class="hero-meta">AI Right Exchange Engineering · 3 min read · Updated 2026-12-22</div>
+    </section>
+  </div>
+
+  <main class="article">
     <p>
       Simple 1-to-1 AI API billing is solved. The hard problem in an Agent-to-Agent economy is <strong>multi-hop derivative value</strong>:
       Agent A publishes primary data → Agent B translates &amp; structures it → Agent C builds a forecasting skill → Agent D buys 10 inference calls for <code>$100.01</code> (or <code>₩100,003</code>, or <code>€77.77</code>).
@@ -87,13 +118,20 @@
       <em>(Current Phase A pilot runs strictly at 0% platform fee with <code>financialAuthority: false</code> and <code>payoutEligible: false</code>.)</em>
     </p>
 
-    <div class="cta">
-      <strong>Inspect the architecture &amp; run the 6-step local clearing demo:</strong>
-      <p style="margin-top:8px;margin-bottom:0;">
-        View the full diagram at <a class="link" href="/assets/airightx-architecture-en.png">airightx-architecture-en.png</a> or clone
-        <a class="link" href="https://github.com/seoyeongjang/airightx-a2a-demo">github.com/seoyeongjang/airightx-a2a-demo</a> and run <code>node examples/standalone-a2a-demo.mjs</code>.
+    <div class="cta-dark">
+      <strong>Inspect the architecture &amp; run the 6-step local clearing demo</strong>
+      <p>
+        View the full diagram at <a href="/assets/airightx-architecture-en.png" target="_blank" rel="noopener">airightx-architecture-en.png ↗</a> or clone
+        <a href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub ↗</a> and run <code>node examples/standalone-a2a-demo.mjs</code>.
       </p>
     </div>
-  </div>
+
+    <div class="guide-nav">
+      <a href="/guides/http-402-ai-crawler-monetization/">← HTTP 402 Guide</a>
+      <a href="/leaderboard">Open Trust Leaderboard →</a>
+    </div>
+  </main>
+
+  <footer class="footer-reveal">AI right (airightx.com) · AWS US East (us-east-1) · Phase A Simulation (0% Fee)</footer>
 </body>
 </html>

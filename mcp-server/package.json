@@ -7,7 +7,7 @@
   "homepage": "https://airightx.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/seoyeongjang/Ai_right_exchange.git"
+    "url": "https://github.com/seoyeongjang/airightx-a2a-demo.git"
   },
   "keywords": [
     "mcp",
@@ -22,6 +22,7 @@
     "airightx"
   ],
   "bin": {
+    "mcp-server": "./iae-mcp-server.mjs",
     "airightx-mcp-server": "./iae-mcp-server.mjs",
     "iae-mcp-server": "./iae-mcp-server.mjs"
   },
