@@ -3,6 +3,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![npm @airightx/mcp-server](https://img.shields.io/npm/v/%40airightx%2Fmcp-server?color=34d399&label=npm)](https://www.npmjs.com/package/@airightx/mcp-server)
 [![AI Right Exchange MCP connector](https://glama.ai/mcp/connectors/com.airightx/ai-right-exchange-airightxcom/badges/score.svg)](https://glama.ai/mcp/connectors/com.airightx/ai-right-exchange-airightxcom)
+[![airightx-mcp-server Glama score](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo/badges/score.svg)](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo)
 [![airightx Trust Score](https://airightx.com/badges/live.svg?score=95)](https://airightx.com/leaderboard)
 [![Official MCP Registry](https://img.shields.io/badge/Official_MCP_Registry-com.airightx%2Fmcp--server-0284c7)](https://registry.modelcontextprotocol.io/v0/servers?search=airightx)
 
@@ -63,6 +64,14 @@ Point any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** 
 - **Local stdio server ([`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) — 10 tools)**: `iae_get_agent_card`, `iae_probe_http_402_license`, `iae_get_my_calibration_card`, `iae_get_agent_reputation`, `iae_list_assets`, `iae_inspect_lineage`, `iae_get_license_bundle`, `iae_evaluate_license`, `iae_register_text_asset`, `iae_preview_attribution_and_statement`.
 - **Remote Streamable HTTP server ([`worker/index.js`](worker/index.js) — 6 public read-only tools)**: `airightx_discover_exchange`, `airightx_probe_http_402`, `airightx_list_seed_catalog`, `airightx_evaluate_marketbench_score`, `airightx_simulate_pinned_quote`, `airightx_simulate_lrm_clearing`.
 - **Safety Posture**: `IAE_MCP_READ_ONLY=true` by default; SSRF guard blocks private/loopback/metadata IPs (`169.254.169.254`); zero credentials forwarded to third-party HTTP 402 URLs; human approval endpoints (`/approve`, `/decision`) are never exposed to autonomous agents.
+
+---
+
+## Try Online & Inspect on Glama
+
+Browse all tools, inspect the live quality score, or test the server online before installing via the [Glama MCP Server Listing](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo) and [Glama MCP Inspector](https://glama.ai/mcp/inspector):
+
+[![airightx-mcp-server MCP server](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo/badges/card.svg)](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo)
 
 ---
 
