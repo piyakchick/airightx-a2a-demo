@@ -1,7 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="airightx.com">
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0a1122"/>
-  <!-- Top right-pointing trade arrow (Cyan) -->
-  <path d="M16 23 H46 M38 15 L46 23 L38 31" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Bottom left-pointing trade arrow (Emerald) -->
-  <path d="M48 41 H18 M26 33 L18 41 L26 49" fill="none" stroke="#34d399" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="AI Right Exchange (airightx.com)">
+  <!-- Anthropic-inspired bold obsidian tile -->
+  <rect width="64" height="64" rx="13" fill="#141413"/>
+  <!-- 3-Bar Bold Capital 'E' Exchange Mark (clean filled geometric paths, zero artifacts) -->
+  <g fill="#FAF9F5">
+    <!-- Top bar: Right-pointing arrow (center y=15, thickness=6.6) -->
+    <path d="M9 11.7 H44.2 L38.4 6.2 L42.7 2.2 L55 15 L42.7 27.8 L38.4 23.8 L44.2 18.3 H9 Z" transform="translate(0,0.5) scale(0.92)" transform-origin="32 15"/>
+    <!-- Middle bar: Bold straight horizontal bar (center y=32, thickness=6.4) -->
+    <rect x="10.8" y="28.8" width="42.4" height="6.4"/>
+    <!-- Bottom bar: Left-pointing arrow (center y=49, thickness=6.6) -->
+    <path d="M55 45.7 H19.8 L25.6 40.2 L21.3 36.2 L9 49 L21.3 61.8 L25.6 57.8 L19.8 52.3 H55 Z" transform="translate(0,-0.5) scale(0.92)" transform-origin="32 49"/>
+  </g>
 </svg>
