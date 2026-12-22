@@ -5,7 +5,10 @@
   "type": "module",
   "description": "30-second live Agent-to-Agent (A2A) rights trade demo for airightx.com: /.well-known/agent.json, HTTP 402 license gate, MarketBench Quality Score, anti-bait-and-switch SHA-256 pinning, and zero-drift double-entry clearing.",
   "scripts": {
-    "demo": "node ./examples/standalone-a2a-demo.mjs"
+    "demo": "node ./examples/standalone-a2a-demo.mjs",
+    "test:adversarial": "node ./examples/adversarial-boundary-test.mjs",
+    "test:gate402": "node ./packages/gate-402/test-gate-402.mjs",
+    "test": "node ./packages/gate-402/test-gate-402.mjs && node ./examples/adversarial-boundary-test.mjs"
   },
   "engines": {
     "node": ">=22.0.0"

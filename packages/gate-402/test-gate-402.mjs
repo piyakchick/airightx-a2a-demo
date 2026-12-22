@@ -122,10 +122,12 @@ for (const rt of ["cloudflare", "express", "nextjs", "node"]) {
   assert.ok(code.includes("@airightx/gate-402") && code.includes('mode: "enforce"'));
 }
 
-// 9. Real WebCrypto Ed25519 receipt verification (valid golden receipt)
+// 9. Real WebCrypto Ed25519 receipt verification (valid golden receipt bound to quoteId + idempotencyKey)
 const validCheck = await verifyAirightxReceiptSignature(AIRIGHTX_PHASE_A_GOLDEN_RECEIPT, AIRIGHTX_PHASE_A_PUBLIC_JWKS);
 assert.equal(validCheck.verified, true);
 assert.equal(validCheck.reason, "VALID_ED25519_SIGNATURE");
+assert.equal(validCheck.quoteId, "qt-phase-a-20261223-hbm4-0001");
+assert.equal(validCheck.idempotencyKey, "idem-qt-hbm4-0001-agent-alpha");
 
 // 10. Real WebCrypto Ed25519 tamper detection (mutating totalMinorUnits 750 -> 0 MUST FAIL CLOSED)
 const tamperedReceipt = {
@@ -137,11 +139,22 @@ const tamperCheck = await verifyAirightxReceiptSignature(tamperedReceipt, AIRIGH
 assert.equal(tamperCheck.verified, false);
 assert.equal(tamperCheck.reason, "INVALID_ED25519_SIGNATURE");
 
+// 11. Quote replay swap detection (mutating quoteId MUST FAIL CLOSED)
+const swappedQuoteReceipt = {
+  ...AIRIGHTX_PHASE_A_GOLDEN_RECEIPT,
+  payload: { ...AIRIGHTX_PHASE_A_GOLDEN_RECEIPT.payload, quoteId: "qt-different-quote-9999" },
+  payloadSha256: undefined
+};
+const quoteSwapCheck = await verifyAirightxReceiptSignature(swappedQuoteReceipt, AIRIGHTX_PHASE_A_PUBLIC_JWKS);
+assert.equal(quoteSwapCheck.verified, false);
+assert.equal(quoteSwapCheck.reason, "INVALID_ED25519_SIGNATURE");
+
 console.log(JSON.stringify({
   package: "@airightx/gate-402",
   version: "0.1.0",
-  checksPassed: "10/10",
+  checksPassed: "11/11",
   ed25519Verified: validCheck.verified,
   ed25519TamperBlocked: !tamperCheck.verified,
+  quoteSwapBlocked: !quoteSwapCheck.verified,
   telemetryCapturedCount: events.length
 }, null, 2));

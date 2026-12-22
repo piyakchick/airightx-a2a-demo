@@ -45,6 +45,7 @@ export const AIRIGHTX_PHASE_A_GOLDEN_RECEIPT = Object.freeze({
     currency: "USD",
     environment: "phase-a-public-sandbox",
     financialAuthority: false,
+    idempotencyKey: "idem-qt-hbm4-0001-agent-alpha",
     intendedUseType: "INFERENCE",
     issuedAt: "2026-12-23T00:55:00.000Z",
     issuer: "https://airightx.com",
@@ -54,14 +55,15 @@ export const AIRIGHTX_PHASE_A_GOLDEN_RECEIPT = Object.freeze({
     platformFeeMinorUnits: 0,
     policyId: "22222222-2222-4222-8222-222222222222",
     policySnapshotHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    quoteId: "qt-phase-a-20261223-hbm4-0001",
     receiptId: "rcpt-phase-a-20261223-hbm4-0001",
     receiptVersion: "AIRIGHTX_USAGE_RECEIPT_V1",
     roundingDriftMinorUnits: 0,
     territory: "US",
     totalMinorUnits: 750
   }),
-  payloadSha256: "95f99b412f058097f1396fc88aebd89c39baa61ed7c566d5fc4084478ac3e5e1",
-  signature: "NR_hJuPpU70iRBOKFZEknIrR_YcdHDe7NmKalLtW5qF_E8yfsa3gnPfKV2hI6rDZr00a_1JBGCHyYOzn44eiCA"
+  payloadSha256: "ff16c21aa6d799337d88de3075c430b95052fa3d1dec2e02d50058b4f7f6a57e",
+  signature: "H1m4anEmiGp4y2Fr1njP-lSdir6UWNRGdTM8C1Q2JI_KubDt-zJ-XPu8lsv5eBS-HtoSxM_gfjW8ADrhYAqwAA"
 });
 
 function base64UrlToUint8Array(b64u) {
@@ -186,6 +188,9 @@ export async function verifyAirightxReceiptSignature(receipt, jwksOrJwk = AIRIGH
       alg: "EdDSA",
       issuer: receipt.payload.issuer || "https://airightx.com",
       receiptId: receipt.payload.receiptId || null,
+      quoteId: receipt.payload.quoteId || null,
+      idempotencyKey: receipt.payload.idempotencyKey || null,
+      policySnapshotHash: receipt.payload.policySnapshotHash || null,
       computedPayloadSha256,
       authorityBoundary: PHASE_A_BOUNDARY
     };
