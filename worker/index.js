@@ -28,12 +28,14 @@ const SEED_CATALOG = Object.freeze([
 const MCP_TOOLS = Object.freeze([
   {
     name: "airightx_discover_exchange",
+    title: "Discover AI Right Exchange Capabilities",
     description: "Discover AI Right Exchange (airightx.com) A2A v0.3 capabilities, public endpoints, npm package, and explicit Phase A non-authoritative boundaries.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { title: "Discover AI Right Exchange Capabilities", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "airightx_probe_http_402",
+    title: "Probe Public URL for HTTP 402 License Gate",
     description: "Safely probe a public HTTPS endpoint for HTTP 402 Payment Required + Link: rel=\"airightx-license\" headers without forwarding credentials (blocks private/metadata IPs). Defaults to https://airightx.com/api/demo/402-feed.",
     inputSchema: {
       type: "object",
@@ -45,10 +47,11 @@ const MCP_TOOLS = Object.freeze([
       },
       additionalProperties: false
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+    annotations: { title: "Probe Public URL for HTTP 402 License Gate", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
   },
   {
     name: "airightx_list_seed_catalog",
+    title: "List Seed Intelligence Assets and Quotes",
     description: "List Phase A Seed Anchor Intelligence Assets & Skills with provisional multi-currency quotes and MarketBench Quality Scores.",
     inputSchema: {
       type: "object",
@@ -61,10 +64,11 @@ const MCP_TOOLS = Object.freeze([
       },
       additionalProperties: false
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { title: "List Seed Intelligence Assets and Quotes", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "airightx_evaluate_marketbench_score",
+    title: "Evaluate MarketBench Calibration Quality Score",
     description: "Compute MarketBench-inspired (arXiv:2604.23897) Quality Score (0..100), Tier A/B/C, calibrated escrow margin (0.5 + p), and live SVG trust badge URL.",
     inputSchema: {
       type: "object",
@@ -78,10 +82,11 @@ const MCP_TOOLS = Object.freeze([
       required: ["realizedPassRatePct", "statedConfidencePct"],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { title: "Evaluate MarketBench Calibration Quality Score", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "airightx_simulate_pinned_quote",
+    title: "Simulate SHA-256 Pinned Quote and 409 Defense",
     description: "Compute deterministic multi-currency quote pinned to a WebCrypto SHA-256 policy snapshot hash, optionally testing HTTP 409 bait-and-switch price tamper defense.",
     inputSchema: {
       type: "object",
@@ -93,10 +98,11 @@ const MCP_TOOLS = Object.freeze([
       },
       additionalProperties: false
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { title: "Simulate SHA-256 Pinned Quote and 409 Defense", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "airightx_simulate_lrm_clearing",
+    title: "Simulate Zero-Drift Multi-Hop Royalty Clearing",
     description: "Run zero-drift Largest-Remainder integer multi-hop royalty splitting (LARGEST_REMAINDER_ASCII_V1) and balanced double-entry simulation clearing (DEBIT == CREDIT, payoutEligible=false).",
     inputSchema: {
       type: "object",
@@ -122,7 +128,7 @@ const MCP_TOOLS = Object.freeze([
       required: ["totalMinorUnits"],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { title: "Simulate Zero-Drift Multi-Hop Royalty Clearing", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }
 ]);
 
@@ -538,7 +544,7 @@ async function handleJsonRpcMessage(msg) {
         },
         serverInfo: {
           name: "airightx-remote-mcp",
-          version: "0.2.0"
+          version: "0.2.1"
         },
         instructions:
           "AI Right Exchange (airightx.com) read-only remote MCP sandbox. All tools operate under Phase A non-authoritative simulation boundaries (platformFee: 0%, legalAuthority: false, financialAuthority: false, payoutEligible: false)."
