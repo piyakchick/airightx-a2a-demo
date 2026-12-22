@@ -68,17 +68,18 @@
     .brand span { color: var(--accent); }
     nav a { color: var(--muted); text-decoration: none; margin-left: 18px; font-size: 0.9rem; }
     nav a:hover { color: var(--accent); }
-    .hero { padding: 18px 0 18px; }
+    .hero { padding: 14px 0 18px; }
     .hero-top {
-      display: flex; justify-content: space-between; align-items: flex-end;
-      flex-wrap: wrap; gap: 14px; margin-bottom: 14px;
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 12px;
     }
-    .hero h1 { font-size: 2.05rem; line-height: 1.16; letter-spacing: -0.03em; margin-bottom: 6px; }
-    .hero .sub { color: var(--muted); font-size: 0.96rem; max-width: 720px; }
-    .cta-row { display: flex; flex-wrap: wrap; gap: 10px; }
+    .hero-copy { flex: 1 1 540px; }
+    .hero h1 { font-size: 1.78rem; line-height: 1.18; letter-spacing: -0.03em; margin-bottom: 4px; }
+    .hero .sub { color: var(--muted); font-size: 0.9rem; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
     .btn {
-      display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 9px;
-      font-weight: 700; font-size: 0.88rem; text-decoration: none; cursor: pointer; border: none;
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px; border-radius: 9px;
+      font-weight: 700; font-size: 0.84rem; text-decoration: none; cursor: pointer; border: none;
     }
     .btn-primary { background: #38bdf8; color: #020617; }
     .btn-emerald { background: #34d399; color: #020617; }
@@ -86,7 +87,7 @@
     .btn-danger { background: rgba(248,113,113,0.16); color: #fecaca; border: 1px solid rgba(248,113,113,0.45); }
     .btn:hover { opacity: 0.92; }
     .hero-banner-stage {
-      position: relative; max-width: 960px; margin: 0 auto 14px;
+      position: relative; max-width: 960px; margin: 0 auto 12px;
       border-radius: 16px; overflow: hidden;
       border: 1px solid rgba(56,189,248,0.42); background: #020617;
       box-shadow: 0 22px 54px rgba(2,6,23,0.72), 0 0 0 1px rgba(56,189,248,0.12);
@@ -96,9 +97,9 @@
     }
     .banner-controls {
       position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px;
-      opacity: 0.86; transition: opacity 0.2s ease;
+      opacity: 0; transition: opacity 0.2s ease;
     }
-    .hero-banner-stage:hover .banner-controls { opacity: 1; }
+    .hero-banner-stage:hover .banner-controls { opacity: 0.96; }
     .mini-ctrl {
       background: rgba(2, 6, 23, 0.78); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.35);
       border-radius: 7px; padding: 5px 10px; font-size: 0.76rem; font-weight: 700;
@@ -179,15 +180,15 @@
 
     <section class="hero" id="overview-video">
       <div class="hero-top">
-        <div>
-          <h1>The Missing Clearinghouse for Autonomous AI Agent Rights</h1>
+        <div class="hero-copy">
+          <h1>The Clearinghouse for Autonomous AI Agent Rights</h1>
           <div class="sub">
-            Watch an AI agent auto-discover <strong>HTTP 402</strong> licenses, pick top <strong>MarketBench</strong> sellers (<code>arXiv:2604.23897</code>), block <strong>409</strong> price tampers, and settle with <strong>$0.00 drift</strong>.
+            Live AI Agent flow: <strong>HTTP 402</strong> discovery → <strong>MarketBench</strong> scoring → <strong>409</strong> tamper defense → <strong>$0.00-drift</strong> clearing.
           </div>
         </div>
         <div class="cta-row">
-          <a class="btn btn-primary" href="#simulator">⚡ Run Live A2A Trade</a>
-          <a class="btn btn-emerald" href="/leaderboard">★ Free Trust Badge</a>
+          <a class="btn btn-primary" href="#simulator">⚡ Live Simulator</a>
+          <a class="btn btn-emerald" href="/leaderboard">★ Trust Badge</a>
           <a class="btn btn-ghost" href="#waitlist">Pilot Invite</a>
         </div>
       </div>
