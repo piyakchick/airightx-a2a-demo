@@ -1,7 +1,7 @@
 {
   "name": "@airightx/gate-402",
-  "version": "0.1.0",
-  "description": "Zero-dependency agent-native HTTP 402 License Gate & Monitor-Only AI bot telemetry middleware for Cloudflare Workers, Next.js, Express, and Node.js — routes autonomous AI agents to AI Right Exchange (airightx.com).",
+  "version": "0.2.0",
+  "description": "Zero-dependency fail-closed HTTP 402 License Gate & WebCrypto Ed25519 Receipt Verifier (with TTL, policy/audience replay protection, and WWW-Authenticate) for Cloudflare Workers, Next.js, Express, and Node.js.",
   "type": "module",
   "main": "./index.mjs",
   "exports": {

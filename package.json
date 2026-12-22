@@ -8,7 +8,9 @@
     "demo": "node ./examples/standalone-a2a-demo.mjs",
     "test:adversarial": "node ./examples/adversarial-boundary-test.mjs",
     "test:gate402": "node ./packages/gate-402/test-gate-402.mjs",
-    "test": "node ./packages/gate-402/test-gate-402.mjs && node ./examples/adversarial-boundary-test.mjs"
+    "test:closed-loop": "node ./examples/test-closed-loop-402.mjs local",
+    "test:closed-loop:live": "node ./examples/test-closed-loop-402.mjs live",
+    "test": "node ./packages/gate-402/test-gate-402.mjs && node ./examples/adversarial-boundary-test.mjs && node ./examples/test-closed-loop-402.mjs local"
   },
   "engines": {
     "node": ">=22.0.0"

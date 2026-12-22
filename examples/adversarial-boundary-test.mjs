@@ -184,7 +184,9 @@ const server = createServer(async (req, res) => {
         quoteId: quote.quoteId,
         idempotencyKey,
         issuedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
         issuer: "https://airightx.com",
+        audience: "airightx.com",
         tenantId: principal.tenantId,
         buyerAgentId: principal.principalId,
         policyId: quote.policyId,
@@ -348,7 +350,11 @@ try {
 
   // ADV-07: WebCrypto Ed25519 verification against live /.well-known/jwks.json + quoteId/amount tamper rejection
   const jwks = await fetch(`${base}/.well-known/jwks.json`).then((r) => r.json());
-  const okSig = await verifyAirightxReceiptSignature(alphaReceipt, jwks);
+  const okSig = await verifyAirightxReceiptSignature(alphaReceipt, jwks, {
+    expectedPolicyId: POLICY_ID,
+    expectedAudience: "airightx.com",
+    requireExpiry: true
+  });
   assert.equal(okSig.verified, true);
   assert.equal(okSig.quoteId, "qt-alpha-001");
   assert.equal(okSig.idempotencyKey, sharedKey);

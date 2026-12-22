@@ -13,10 +13,76 @@
 import {
   AIRIGHTX_PHASE_A_GOLDEN_RECEIPT,
   AIRIGHTX_PHASE_A_PUBLIC_JWKS,
+  buildHttp402Spec,
+  canonicalizeReceiptPayload,
+  encodeReceiptHeader,
   estimateMissedAgentRevenue,
   generateGateSnippet,
   verifyAirightxReceiptSignature
 } from "../packages/gate-402/index.mjs";
+
+const DEMO_ASSET_ID = "11111111-1111-4111-8111-111111111111";
+const DEMO_POLICY_ID = "22222222-2222-4222-8222-222222222222";
+const DEMO_AUDIENCE = "airightx.com";
+
+let isolateSignerPromise = null;
+const demoIdempotencyLedger = new Map();
+
+function uint8ToBase64Url(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/gu, "-").replace(/\//gu, "_").replace(/=+$/u, "");
+}
+
+async function signCanonicalEd25519(canonicalJson, privateKey) {
+  const bytes = new TextEncoder().encode(canonicalJson);
+  const sigBuf = await crypto.subtle.sign({ name: "Ed25519" }, privateKey, bytes);
+  return uint8ToBase64Url(new Uint8Array(sigBuf));
+}
+
+async function getLiveSandboxSigner(env) {
+  if (env && typeof env.SANDBOX_ED25519_PRIVATE_JWK === "string" && env.SANDBOX_ED25519_PRIVATE_JWK.trim().startsWith("{")) {
+    const privJwk = JSON.parse(env.SANDBOX_ED25519_PRIVATE_JWK);
+    const privateKey = await crypto.subtle.importKey("jwk", privJwk, { name: "Ed25519" }, false, ["sign"]);
+    const kid = privJwk.kid || "airightx-phase-a-sandbox-ed25519-v1";
+    const publicJwk = { kty: "OKP", crv: "Ed25519", alg: "EdDSA", use: "sig", kid, x: privJwk.x };
+    return { signingMode: "persistent-worker-secret", kid, privateKey, publicJwk };
+  }
+  if (!isolateSignerPromise) {
+    isolateSignerPromise = (async () => {
+      const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+      const pubRaw = await crypto.subtle.exportKey("jwk", kp.publicKey);
+      const randBytes = new Uint8Array(4);
+      crypto.getRandomValues(randBytes);
+      const suffix = Array.from(randBytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const kid = `airightx-phase-a-ephemeral-${suffix}`;
+      const publicJwk = { kty: "OKP", crv: "Ed25519", alg: "EdDSA", use: "sig", kid, x: pubRaw.x };
+      return { signingMode: "ephemeral-isolate-sandbox", kid, privateKey: kp.privateKey, publicJwk };
+    })();
+  }
+  return isolateSignerPromise;
+}
+
+async function getLiveJwks(env) {
+  const keys = [...AIRIGHTX_PHASE_A_PUBLIC_JWKS.keys];
+  try {
+    const signer = await getLiveSandboxSigner(env);
+    if (!keys.some((k) => k.kid === signer.publicJwk.kid)) {
+      keys.push(signer.publicJwk);
+    }
+    return { keys, signingMode: signer.signingMode, activeKid: signer.kid };
+  } catch {
+    return { keys, signingMode: "static-public-only", activeKid: keys[0].kid };
+  }
+}
+
+function recordDemoIdempotency(key, entry) {
+  if (demoIdempotencyLedger.size >= 2000) {
+    const firstKey = demoIdempotencyLedger.keys().next().value;
+    if (firstKey) demoIdempotencyLedger.delete(firstKey);
+  }
+  demoIdempotencyLedger.set(key, entry);
+}
 
 const PHASE_A_BOUNDARY = Object.freeze({
   environment: "phase-a-public-sandbox",
@@ -620,8 +686,10 @@ async function executeMcpTool(name, args = {}) {
 const MCP_CORS_HEADERS = Object.freeze({
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-  "access-control-allow-headers": "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization",
-  "access-control-expose-headers": "Mcp-Session-Id, MCP-Protocol-Version",
+  "access-control-allow-headers":
+    "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization, Idempotency-Key, X-IAE-License-Receipt, X-Tenant-Id, X-Actor-Type, X-Agent-Id",
+  "access-control-expose-headers":
+    "Mcp-Session-Id, MCP-Protocol-Version, Link, WWW-Authenticate, Idempotent-Replayed, X-IAE-Exchange, X-IAE-Asset-Id, X-IAE-Policy-Id, X-IAE-Receipt-Verified, X-IAE-Verified-Kid, X-IAE-Verified-Quote-Id, X-IAE-Receipt-Error",
   "x-content-type-options": "nosniff"
 });
 
@@ -870,12 +938,15 @@ export default {
     // 0c. Public Ed25519 JWKS Trust Anchor (/.well-known/jwks.json) & Live Receipt Verifier (/api/verify)
     if (request.method === "GET" && url.pathname === "/.well-known/jwks.json") {
       logAgentTelemetry(request, "/.well-known/jwks.json", 200);
+      const jwksState = await getLiveJwks(env);
       return new Response(
         JSON.stringify(
           {
             issuer: "https://airightx.com",
             environment: "phase-a-public-sandbox",
-            keys: AIRIGHTX_PHASE_A_PUBLIC_JWKS.keys,
+            signingMode: jwksState.signingMode,
+            activeKid: jwksState.activeKid,
+            keys: jwksState.keys,
             verifierEndpoint: "https://airightx.com/api/verify",
             sampleReceiptEndpoint: "https://airightx.com/api/verify/sample",
             authorityBoundary: PHASE_A_BOUNDARY
@@ -888,7 +959,7 @@ export default {
           headers: {
             "content-type": "application/jwk-set+json; charset=utf-8",
             "access-control-allow-origin": "*",
-            "cache-control": "public, max-age=300",
+            "cache-control": "public, max-age=60",
             "x-content-type-options": "nosniff"
           }
         }
@@ -924,8 +995,15 @@ export default {
           );
         }
         const receipt = body && typeof body === "object" && "receipt" in body ? body.receipt : body;
-        const jwksOrKey = body && typeof body === "object" && body.publicJwk ? body.publicJwk : AIRIGHTX_PHASE_A_PUBLIC_JWKS;
-        const result = await verifyAirightxReceiptSignature(receipt, jwksOrKey);
+        const jwksState = await getLiveJwks(env);
+        const jwksOrKey = body && typeof body === "object" && body.publicJwk ? body.publicJwk : { keys: jwksState.keys };
+        const verifyOpts = {
+          expectedPolicyId: body?.expectedPolicyId,
+          expectedAssetId: body?.expectedAssetId,
+          expectedAudience: body?.expectedAudience,
+          requireExpiry: body?.requireExpiry !== false
+        };
+        const result = await verifyAirightxReceiptSignature(receipt, jwksOrKey, verifyOpts);
         logAgentTelemetry(request, "/api/verify", 200, { verified: result.verified, reason: result.reason });
         return new Response(
           JSON.stringify({ jwksEndpoint: "https://airightx.com/.well-known/jwks.json", ...result }, null, 2),
@@ -1054,24 +1132,333 @@ export default {
       });
     }
 
-    // 3. Live Public HTTP 402 Payment/License Required Sandbox Endpoint
-    if (request.method === "GET" && url.pathname === "/api/demo/402-feed") {
-      logAgentTelemetry(request, "/api/demo/402-feed", 402);
-      const sample = buildSandbox402Payload();
-      return new Response(JSON.stringify(sample.body, null, 2), {
-        status: 402,
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-          link: sample.linkHeader,
-          "x-iae-exchange": "https://api.airightx.com",
-          "x-iae-asset-id": sample.assetId,
-          "x-iae-policy-id": sample.policyId,
-          "access-control-allow-origin": "*",
-          "access-control-expose-headers": "Link, X-IAE-Exchange, X-IAE-Asset-Id, X-IAE-Policy-Id",
-          "cache-control": "no-store",
-          "x-content-type-options": "nosniff"
+    // 3. Live Closed-Loop HTTP 402 Unlockable Sandbox + Quotes + Ed25519 Receipts + Adversarial /approve 403
+    if (url.pathname === "/api/demo/quotes") {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+      }
+      if (request.method !== "POST") {
+        return new Response(JSON.stringify({ error: "METHOD_NOT_ALLOWED", hint: "POST /api/demo/quotes" }), {
+          status: 405,
+          headers: { ...MCP_CORS_HEADERS, allow: "POST, OPTIONS", "content-type": "application/json; charset=utf-8" }
+        });
+      }
+      let body = {};
+      try {
+        body = await request.json();
+      } catch {
+        body = {};
+      }
+      const code = String(body.assetCode || "SEMI-HBM4-SUPPLY").toUpperCase();
+      const asset = SEED_CATALOG.find((a) => a.code === code) || SEED_CATALOG[1];
+      const callCount = Number.isInteger(body.callCount) ? Math.max(1, Math.min(10000, body.callCount)) : 10;
+      const territory = String(body.territory || "US").toUpperCase().slice(0, 8);
+      const tenantId = String(request.headers.get("x-tenant-id") || body.tenantId || "sandbox-tenant-default").slice(0, 64);
+      const buyerAgentId = String(request.headers.get("x-agent-id") || body.buyerAgentId || "sandbox-agent").slice(0, 64);
+      const now = Date.now();
+      const issuedAt = new Date(now).toISOString();
+      const expiresAt = new Date(now + 5 * 60 * 1000).toISOString();
+      const pinnedTerms = {
+        assetCode: asset.code,
+        currency: asset.currency,
+        accessFeeMinor: asset.accessFeeMinor,
+        callFeeMinor: asset.callFeeMinor,
+        territory
+      };
+      const policySnapshotHash = await sha256Hex(JSON.stringify(pinnedTerms));
+      const quotePayload = {
+        quoteId: `qt-live-${crypto.randomUUID()}`,
+        assetCode: asset.code,
+        assetId: DEMO_ASSET_ID,
+        policyId: DEMO_POLICY_ID,
+        audience: DEMO_AUDIENCE,
+        tenantId,
+        buyerAgentId,
+        territory,
+        callCount,
+        currency: asset.currency,
+        totalMinorUnits: asset.accessFeeMinor + asset.callFeeMinor * callCount,
+        platformFeeMinorUnits: 0,
+        policySnapshotHash,
+        issuedAt,
+        expiresAt,
+        environment: "phase-a-public-sandbox"
+      };
+      const signer = await getLiveSandboxSigner(env);
+      const canonicalQuote = canonicalizeReceiptPayload(quotePayload);
+      const quoteSignature = await signCanonicalEd25519(canonicalQuote, signer.privateKey);
+      logAgentTelemetry(request, "/api/demo/quotes", 201, { signingMode: signer.signingMode });
+      return new Response(
+        JSON.stringify(
+          {
+            kid: signer.kid,
+            alg: "EdDSA",
+            signingMode: signer.signingMode,
+            quote: JSON.parse(canonicalQuote),
+            quoteSignature,
+            nextStep: "POST https://airightx.com/api/demo/receipts with Idempotency-Key header + { kid, quote, quoteSignature, expectedPolicySnapshotHash }",
+            authorityBoundary: PHASE_A_BOUNDARY
+          },
+          null,
+          2
+        ),
+        {
+          status: 201,
+          headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
         }
+      );
+    }
+
+    if (url.pathname === "/api/demo/receipts") {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+      }
+      if (request.method !== "POST") {
+        return new Response(JSON.stringify({ error: "METHOD_NOT_ALLOWED", hint: "POST /api/demo/receipts with Idempotency-Key header" }), {
+          status: 405,
+          headers: { ...MCP_CORS_HEADERS, allow: "POST, OPTIONS", "content-type": "application/json; charset=utf-8" }
+        });
+      }
+      const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
+      if (idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+        logAgentTelemetry(request, "/api/demo/receipts", 400);
+        return new Response(
+          JSON.stringify({ error: "IDEMPOTENCY_KEY_REQUIRED", message: "Supply Idempotency-Key header (8..128 chars)." }),
+          { status: 400, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+        );
+      }
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return new Response(
+          JSON.stringify({ error: "INVALID_JSON" }),
+          { status: 400, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+        );
+      }
+      const quote = body?.quote;
+      const quoteSignature = body?.quoteSignature;
+      const quoteKid = body?.kid;
+      const expectedHash = String(body?.expectedPolicySnapshotHash || "");
+      const callerTenant = String(request.headers.get("x-tenant-id") || quote?.tenantId || "sandbox-tenant-default").slice(0, 64);
+
+      if (!quote || typeof quote !== "object" || typeof quoteSignature !== "string") {
+        return new Response(
+          JSON.stringify({ error: "SIGNED_QUOTE_REQUIRED", message: "First call POST /api/demo/quotes and submit { kid, quote, quoteSignature, expectedPolicySnapshotHash }." }),
+          { status: 400, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+        );
+      }
+
+      if (quote.tenantId && callerTenant !== quote.tenantId) {
+        logAgentTelemetry(request, "/api/demo/receipts", 403, { reason: "QUOTE_TENANT_MISMATCH" });
+        return new Response(
+          JSON.stringify({ error: "QUOTE_TENANT_MISMATCH", message: "Caller tenant does not own this quote." }),
+          { status: 403, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+        );
+      }
+
+      const jwksState = await getLiveJwks(env);
+      const quoteCheck = await verifyAirightxReceiptSignature(
+        { kid: quoteKid || jwksState.activeKid, alg: "EdDSA", payload: quote, signature: quoteSignature },
+        { keys: jwksState.keys },
+        { expectedPolicyId: DEMO_POLICY_ID, expectedAssetId: DEMO_ASSET_ID, expectedAudience: DEMO_AUDIENCE, requireExpiry: true }
+      );
+      if (!quoteCheck.verified) {
+        const st = quoteCheck.reason === "RECEIPT_EXPIRED" ? 410 : 403;
+        logAgentTelemetry(request, "/api/demo/receipts", st, { reason: quoteCheck.reason });
+        return new Response(
+          JSON.stringify({ error: quoteCheck.reason === "RECEIPT_EXPIRED" ? "QUOTE_EXPIRED" : "INVALID_QUOTE_SIGNATURE", detail: quoteCheck.message }),
+          { status: st, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+        );
+      }
+
+      if (expectedHash !== quote.policySnapshotHash) {
+        logAgentTelemetry(request, "/api/demo/receipts", 409, { reason: "POLICY_SNAPSHOT_MISMATCH" });
+        return new Response(
+          JSON.stringify({
+            error: "POLICY_SNAPSHOT_MISMATCH",
+            message: "expectedPolicySnapshotHash does not match signed quote policySnapshotHash.",
+            expectedPolicySnapshotHash: expectedHash,
+            actualPolicySnapshotHash: quote.policySnapshotHash
+          }),
+          { status: 409, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+        );
+      }
+
+      const bindingHash = await sha256Hex(JSON.stringify({ tenantId: callerTenant, quoteId: quote.quoteId, policySnapshotHash: quote.policySnapshotHash }));
+      const storeKey = `${callerTenant}:${idempotencyKey}`;
+      const existing = demoIdempotencyLedger.get(storeKey);
+      if (existing) {
+        if (existing.bindingHash !== bindingHash) {
+          logAgentTelemetry(request, "/api/demo/receipts", 409, { reason: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
+          return new Response(
+            JSON.stringify({ error: "IDEMPOTENCY_PAYLOAD_MISMATCH", message: "Idempotency-Key already bound to a different quoteId or snapshotHash." }),
+            { status: 409, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+          );
+        }
+        logAgentTelemetry(request, "/api/demo/receipts", 201, { replayed: true });
+        return new Response(JSON.stringify(existing.responseObj, null, 2), {
+          status: 201,
+          headers: { ...MCP_CORS_HEADERS, "idempotent-replayed": "true", "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+        });
+      }
+
+      const signer = await getLiveSandboxSigner(env);
+      const now = Date.now();
+      const receiptPayload = {
+        receiptVersion: "AIRIGHTX_USAGE_RECEIPT_V1",
+        receiptId: `rcpt-live-${crypto.randomUUID()}`,
+        quoteId: quote.quoteId,
+        idempotencyKey,
+        issuedAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + 10 * 60 * 1000).toISOString(),
+        issuer: "https://airightx.com",
+        audience: DEMO_AUDIENCE,
+        environment: "phase-a-public-sandbox",
+        tenantId: callerTenant,
+        buyerAgentId: quote.buyerAgentId || "sandbox-agent",
+        assetCode: quote.assetCode,
+        assetId: quote.assetId,
+        policyId: quote.policyId,
+        territory: quote.territory,
+        callCount: quote.callCount,
+        currency: quote.currency,
+        totalMinorUnits: quote.totalMinorUnits,
+        platformFeeMinorUnits: 0,
+        policySnapshotHash: quote.policySnapshotHash,
+        lineageHops: 2,
+        roundingDriftMinorUnits: 0,
+        legalAuthority: false,
+        financialAuthority: false,
+        payoutEligible: false
+      };
+      const canonical = canonicalizeReceiptPayload(receiptPayload);
+      const payloadSha256 = await sha256Hex(canonical);
+      const signature = await signCanonicalEd25519(canonical, signer.privateKey);
+      const receipt = {
+        kid: signer.kid,
+        alg: "EdDSA",
+        payload: JSON.parse(canonical),
+        payloadSha256,
+        signature
+      };
+      const receiptHeader = encodeReceiptHeader(receipt);
+      const responseObj = {
+        signingMode: signer.signingMode,
+        receipt,
+        receiptHeader,
+        unlockHint: "Retry GET https://airightx.com/api/demo/402-feed with header X-IAE-License-Receipt: <receiptHeader>",
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+      recordDemoIdempotency(storeKey, { bindingHash, responseObj });
+      logAgentTelemetry(request, "/api/demo/receipts", 201, { replayed: false, signingMode: signer.signingMode });
+      return new Response(JSON.stringify(responseObj, null, 2), {
+        status: 201,
+        headers: { ...MCP_CORS_HEADERS, "idempotent-replayed": "false", "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
       });
+    }
+
+    if (url.pathname === "/api/demo/approve") {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+      }
+      logAgentTelemetry(request, "/api/demo/approve", 403, { reason: "HUMAN_APPROVAL_REQUIRED" });
+      return new Response(
+        JSON.stringify(
+          {
+            error: "HUMAN_APPROVAL_REQUIRED",
+            message:
+              "Fail-closed governance boundary: autonomous agent credentials and spoofed X-Actor-Type headers cannot invoke human /approve endpoints on the public sandbox.",
+            spoofedActorHeaderIgnored: Boolean(request.headers.get("x-actor-type")),
+            authorityBoundary: PHASE_A_BOUNDARY
+          },
+          null,
+          2
+        ),
+        {
+          status: 403,
+          headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+        }
+      );
+    }
+
+    if (url.pathname === "/api/demo/402-feed") {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+      }
+      if (request.method === "GET") {
+        const receiptHeader = request.headers.get("x-iae-license-receipt") || "";
+        let rejection = null;
+        if (receiptHeader) {
+          const jwksState = await getLiveJwks(env);
+          const check = await verifyAirightxReceiptSignature(
+            receiptHeader,
+            { keys: jwksState.keys },
+            { expectedPolicyId: DEMO_POLICY_ID, expectedAssetId: DEMO_ASSET_ID, expectedAudience: DEMO_AUDIENCE, requireExpiry: true }
+          );
+          if (check.verified) {
+            logAgentTelemetry(request, "/api/demo/402-feed", 200, { unlocked: true, verifiedKid: check.kid });
+            return new Response(
+              JSON.stringify(
+                {
+                  unlocked: true,
+                  httpStatus: 200,
+                  message: "Verified Ed25519 receipt accepted — Phase A sample intelligence feed unlocked.",
+                  verifiedReceipt: {
+                    kid: check.kid,
+                    receiptId: check.receiptId,
+                    quoteId: check.quoteId,
+                    idempotencyKey: check.idempotencyKey,
+                    expiresAt: check.expiresAt
+                  },
+                  dataset: {
+                    code: "SEMI-HBM4-SUPPLY",
+                    title: "2026 Global HBM4 & CoWoS Lead-Time Sample Feed (Phase A Synthetic Sandbox)",
+                    updatedAt: "2026-12-23T00:00:00Z",
+                    records: [
+                      { node: "HBM4-12Hi", region: "KR-APAC", leadTimeWeeks: 22, status: "TIGHT" },
+                      { node: "CoWoS-L", region: "TW-APAC", leadTimeWeeks: 26, status: "ALLOCATED" }
+                    ]
+                  },
+                  authorityBoundary: PHASE_A_BOUNDARY
+                },
+                null,
+                2
+              ),
+              {
+                status: 200,
+                headers: {
+                  ...MCP_CORS_HEADERS,
+                  "content-type": "application/json; charset=utf-8",
+                  "x-iae-receipt-verified": "true",
+                  "x-iae-verified-kid": check.kid,
+                  "x-iae-verified-quote-id": String(check.quoteId || ""),
+                  "cache-control": "no-store"
+                }
+              }
+            );
+          }
+          rejection = check;
+        }
+
+        logAgentTelemetry(request, "/api/demo/402-feed", 402, rejection ? { receiptRejectionReason: rejection.reason } : {});
+        const spec = buildHttp402Spec(
+          {
+            mode: "enforce",
+            assetId: DEMO_ASSET_ID,
+            policyId: DEMO_POLICY_ID,
+            expectedAudience: DEMO_AUDIENCE
+          },
+          rejection
+        );
+        return new Response(JSON.stringify(spec.body, null, 2), {
+          status: 402,
+          headers: {
+            ...MCP_CORS_HEADERS,
+            ...spec.headers
+          }
+        });
+      }
     }
 
     // 4. Static asset pass-through (with telemetry on machine-discovery files)
