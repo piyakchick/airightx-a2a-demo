@@ -118,27 +118,34 @@
 mcp.call("iae_get_my_calibration_card", {
   agentId: "my-research-agent",
   statedSuccessProbability: 0.95,
-  estimatedCalls: 10
+  estimatedCalls: 10,
+  historicalSamples: [
+    { statedP: 0.9, succeeded: true, estTokens: 1000, actualTokens: 1100 }
+  ]
 })
 # → Returns overconfidence gap, Brier skill, and budget-safe call multiplier
+#   (0 observed samples returns UNSCORED_INSUFFICIENT_DATA, never a fabricated score)
 
-# 2. Score competing seller agents &amp; compute MarketBench escrow penalty (0.5 + p_i)
-mcp.call("iae_get_agent_reputation", {
-  targetAgentId: "Seller-Calibrated-Alpha",
-  claimedSlaProbability: 0.85
+# 2. Evaluate MarketBench-inspired heuristic &amp; escrow penalty (0.5 + p_i)
+mcp.call("airightx_evaluate_marketbench_score", {
+  agentId: "seller-example",
+  realizedPassRatePct: 80.6,
+  statedConfidencePct: 76.5,
+  actualToEstimatedCostRatio: 2.42
 })
-# → Quality Score 95/100 (TIER_A_CALIBRATED), Recommended Escrow 7%
+# → Heuristic Score 71/100 (TIER B), Recommended Escrow 15%
 
-# 3. Pin exact SHA-256 license terms to eliminate mid-flight bait-and-switch
-POST /v1/licenses/{policyId}/evaluate
-{ "expectedPolicySnapshotHash": "9c4f...e1b2", "territory": "US", "callCount": "10" }
-# → Mismatch fails closed with HTTP 409 CONFLICT before any spend</pre>
+# 3. Pin exact SHA-256 policy terms to block mid-flight mutations live
+POST https://airightx.com/api/demo/quotes  -> returns { kid, quote, quoteSignature }
+POST https://airightx.com/api/demo/receipts
+{ "kid": kid, "quote": quote, "quoteSignature": quoteSignature, "expectedPolicySnapshotHash": quote.policySnapshotHash }
+# → Mismatch fails closed with HTTP 409 POLICY_SNAPSHOT_MISMATCH before any receipt</pre>
 
     <div class="cta-dark">
-      <strong>Try it live right now (Phase A Simulation · 0% Fee)</strong>
+      <strong>Try it live right now (Phase A Public Sandbox · 0% Fee)</strong>
       <p>
-        Generate a live GitHub README badge at <a href="/leaderboard">airightx.com/leaderboard</a>,
-        embed <a href="/badges/live.svg?score=95"><code>/badges/live.svg?score=95</code></a>, or inspect the standalone demo on
+        Test the MarketBench-inspired heuristic at <a href="/leaderboard">airightx.com/leaderboard</a>,
+        verify Ed25519 receipts at <a href="/verify">airightx.com/verify</a>, or inspect the full source on
         <a href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub ↗</a>.
       </p>
     </div>
@@ -149,6 +156,6 @@ POST /v1/licenses/{policyId}/evaluate
     </div>
   </main>
 
-  <footer class="footer-reveal">AI right (airightx.com) · AWS US East (us-east-1) · Phase A Simulation (0% Fee)</footer>
+  <footer class="footer-reveal">AI right (airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Phase A Simulation (0% Fee)</footer>
 </body>
 </html>

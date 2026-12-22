@@ -1,152 +1,257 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "AI Right Exchange (airightx.com) Public Discovery & Sandbox API",
-    "version": "0.2.0",
-    "summary": "Agent-to-Agent (A2A) discovery, live HTTP 402 license gate sandbox, dynamic MarketBench Trust Badge SVG API, and Phase A v1 clearing contract.",
-    "description": "Machine-readable API specification for AI Right Exchange (airightx.com). Live public sandbox endpoints are hosted on https://airightx.com ($0/mo Cloudflare edge). Private Phase A simulation API endpoints reside on https://api.airightx.com (invite-only, platformFee: 0%, legalAuthority: false, financialAuthority: false, payoutEligible: false).",
+    "title": "AI Right Exchange (airightx.com) Public Sandbox & Discovery API",
+    "version": "0.2.2",
+    "summary": "Live Cloudflare Workers ($0/mo) public sandbox: Remote Streamable HTTP MCP, closed-loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 unlock with SQLite Durable Object idempotency/quota, JWKS verifier, and @airightx/gate-402 machine spec.",
+    "description": "Every endpoint listed in this specification is 100% live on https://airightx.com (Cloudflare Workers Free Tier + SQLite Durable Objects). Phase A non-binding simulation boundary: platformFeePercent=0, legalAuthority=false, financialAuthority=false, payoutEligible=false. Planned private multi-tenant /v1/* clearing APIs (api.airightx.com) are not publicly deployed yet and are intentionally excluded from this live OpenAPI contract.",
     "contact": {
       "name": "AI Right Exchange Operator",
       "email": "jangseo37@gmail.com",
       "url": "https://airightx.com"
     },
     "license": {
-      "name": "MIT (Public Demo & Discovery Kit)",
+      "name": "Apache-2.0",
       "url": "https://github.com/seoyeongjang/airightx-a2a-demo/blob/main/LICENSE"
     }
   },
   "servers": [
     {
       "url": "https://airightx.com",
-      "description": "Live Public Discovery & Sandbox Edge (Active 24/7, no auth required)"
-    },
-    {
-      "url": "https://api.airightx.com",
-      "description": "Phase A Private Simulation Clearing API (Invite-Only JWT + Ed25519)"
+      "description": "Live Public Discovery & Sandbox Edge (Cloudflare Workers Free Tier, Active 24/7)"
     }
   ],
   "paths": {
     "/.well-known/agent-card.json": {
       "get": {
         "operationId": "getAgentCardV03",
-        "summary": "Retrieve A2A v0.3+ Agent Card",
-        "description": "Returns machine-readable Agent2Agent (A2A) protocol capabilities, skills, MCP references, and explicit Phase A non-authoritative boundaries.",
-        "responses": {
-          "200": {
-            "description": "A2A Agent Card JSON",
-            "content": { "application/json": { "schema": { "type": "object" } } }
-          }
-        }
+        "summary": "Retrieve A2A v0.3 Agent Card",
+        "responses": { "200": { "description": "A2A Agent Card JSON", "content": { "application/json": { "schema": { "type": "object" } } } } }
       }
     },
     "/.well-known/agent.json": {
       "get": {
-        "operationId": "getAgentCardLegacy",
+        "operationId": "getAgentCardMirror",
         "summary": "Retrieve A2A Agent Card (Canonical Root Mirror)",
-        "responses": {
-          "200": {
-            "description": "A2A Agent Card JSON",
-            "content": { "application/json": { "schema": { "type": "object" } } }
-          }
-        }
+        "responses": { "200": { "description": "A2A Agent Card JSON", "content": { "application/json": { "schema": { "type": "object" } } } } }
       }
     },
     "/.well-known/mcp.json": {
       "get": {
         "operationId": "getMcpDiscoveryManifest",
-        "summary": "Retrieve MCP Server Auto-Discovery Manifest",
-        "description": "Lists the 10 fail-closed tools exposed by @airightx/mcp-server v0.2.0 and default read-only safety posture.",
+        "summary": "Retrieve MCP Auto-Discovery Manifest (8 remote tools + 10 stdio tools)",
+        "responses": { "200": { "description": "MCP Discovery JSON", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/.well-known/jwks.json": {
+      "get": {
+        "operationId": "getPublicEd25519Jwks",
+        "summary": "Retrieve RFC 8037 Ed25519 Public JWKS",
+        "responses": { "200": { "description": "Public Ed25519 JWK Set", "content": { "application/jwk-set+json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/mcp": {
+      "get": {
+        "operationId": "getRemoteMcpInfo",
+        "summary": "Retrieve Remote MCP Server Discovery Metadata (405 for SSE Accept)",
         "responses": {
-          "200": {
-            "description": "MCP Discovery JSON",
-            "content": { "application/json": { "schema": { "type": "object" } } }
-          }
+          "200": { "description": "Remote MCP metadata JSON" },
+          "405": { "description": "SSE stream not supported on stateless Streamable HTTP MCP" }
+        }
+      },
+      "post": {
+        "operationId": "invokeRemoteMcpJsonRpc",
+        "summary": "Invoke Remote Streamable HTTP MCP Server (JSON-RPC 2.0, 8 Tools)",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object" } } }
+        },
+        "responses": {
+          "200": { "description": "JSON-RPC 2.0 response object or batch array" },
+          "202": { "description": "Accepted JSON-RPC notification or client response" },
+          "400": { "description": "Parse error or invalid JSON-RPC request" }
         }
       }
     },
     "/api/demo/402-feed": {
       "get": {
-        "operationId": "probeLiveHttp402Sandbox",
-        "summary": "Live HTTP 402 Payment/License Required Sandbox Gate",
-        "description": "Always returns HTTP 402 Payment Required with Link: rel=\"airightx-license\" and X-IAE-* headers so autonomous agents and MCP tools (iae_probe_http_402_license) can test reverse-pull license discovery live.",
+        "operationId": "accessHttp402UnlockableFeed",
+        "summary": "Live Closed-Loop HTTP 402 Resource Feed (402 Unlicensed / 200 Unlocked with Quota)",
+        "parameters": [
+          {
+            "name": "X-IAE-License-Receipt",
+            "in": "header",
+            "required": false,
+            "description": "Compact base64url domain-separated Ed25519 usage receipt obtained from POST /api/demo/receipts.",
+            "schema": { "type": "string" }
+          }
+        ],
         "responses": {
-          "402": {
-            "description": "Payment / Deterministic License Evaluation Required",
+          "200": {
+            "description": "Unlocked Phase A synthetic feed (decrements receipt callCount quota atomically)",
             "headers": {
-              "Link": { "description": "Canonical airightx license policy URL with rel=\"airightx-license\"", "schema": { "type": "string" } },
+              "X-IAE-Receipt-Verified": { "schema": { "type": "string" } },
+              "X-IAE-Quota-Remaining": { "schema": { "type": "integer" } }
+            },
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "402": {
+            "description": "License receipt required, invalid, expired, or callCount quota exhausted",
+            "headers": {
+              "Link": { "schema": { "type": "string" } },
+              "WWW-Authenticate": { "schema": { "type": "string" } },
               "X-IAE-Exchange": { "schema": { "type": "string" } },
+              "X-IAE-MCP": { "schema": { "type": "string" } },
+              "X-IAE-JWKS": { "schema": { "type": "string" } },
+              "X-IAE-Quote-Endpoint": { "schema": { "type": "string" } },
+              "X-IAE-Receipt-Endpoint": { "schema": { "type": "string" } },
               "X-IAE-Asset-Id": { "schema": { "type": "string", "format": "uuid" } },
               "X-IAE-Policy-Id": { "schema": { "type": "string", "format": "uuid" } }
             },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": { "type": "string", "example": "LICENSE_REQUIRED" },
-                    "exchange": { "type": "string" },
-                    "assetId": { "type": "string" },
-                    "policyId": { "type": "string" },
-                    "provisionalQuoteUsd": { "type": "string", "example": "7.50" },
-                    "authorityBoundary": { "type": "object" }
-                  }
-                }
-              }
-            }
+            "content": { "application/json": { "schema": { "type": "object" } } }
           }
         }
       }
     },
+    "/api/demo/quotes": {
+      "post": {
+        "operationId": "createSandboxSignedQuote",
+        "summary": "Mint a Domain-Separated Ed25519 Signed Sandbox Quote",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "assetCode": { "type": "string", "default": "SEMI-HBM4-SUPPLY" },
+                  "callCount": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 10 },
+                  "territory": { "type": "string", "default": "US" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Signed AIRIGHTX_QUOTE_V1 envelope with quoteSignature and policySnapshotHash" },
+          "400": { "description": "Invalid parameters" },
+          "404": { "description": "Unknown assetCode" }
+        }
+      }
+    },
+    "/api/demo/receipts": {
+      "post": {
+        "operationId": "issueSandboxUsageReceipt",
+        "summary": "Atomically Settle Quote (1:1 Consumption + Idempotency-Key) & Issue Ed25519 Receipt",
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } },
+          { "name": "X-Tenant-Id", "in": "header", "required": false, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["kid", "quote", "quoteSignature", "expectedPolicySnapshotHash"],
+                "properties": {
+                  "kid": { "type": "string" },
+                  "quote": { "type": "object" },
+                  "quoteSignature": { "type": "string" },
+                  "expectedPolicySnapshotHash": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Signed AIRIGHTX_USAGE_RECEIPT_V1 + base64url receiptHeader (Idempotent-Replayed header set)" },
+          "400": { "description": "Missing Idempotency-Key or signed quote fields" },
+          "403": { "description": "Tenant mismatch or invalid quote signature" },
+          "409": { "description": "POLICY_SNAPSHOT_MISMATCH, IDEMPOTENCY_PAYLOAD_MISMATCH, or QUOTE_ALREADY_CONSUMED" },
+          "410": { "description": "QUOTE_EXPIRED" }
+        }
+      }
+    },
+    "/api/demo/approve": {
+      "post": {
+        "operationId": "testFailClosedHumanApproveBoundary",
+        "summary": "Fail-Closed Human Governance Boundary Probe (Always 403 HUMAN_APPROVAL_REQUIRED)",
+        "responses": {
+          "403": { "description": "HUMAN_APPROVAL_REQUIRED — agent credentials and spoofed X-Actor-Type headers rejected" }
+        }
+      }
+    },
+    "/api/verify": {
+      "post": {
+        "operationId": "verifyEd25519UsageReceipt",
+        "summary": "Verify a Domain-Separated Ed25519 Usage Receipt",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object" } } }
+        },
+        "responses": {
+          "200": { "description": "Verification verdict including trustAnchor ('airightx-jwks' vs 'caller-supplied-untrusted-jwk')" },
+          "400": { "description": "Invalid JSON body" }
+        }
+      }
+    },
+    "/api/verify/sample": {
+      "get": {
+        "operationId": "getSampleReceiptFixture",
+        "summary": "Retrieve Sample-Only Ed25519 Receipt Fixture (audience: sample.airightx.invalid)",
+        "responses": { "200": { "description": "Sample-only signed receipt JSON" } }
+      }
+    },
+    "/publishers.json": {
+      "get": {
+        "operationId": "getGate402PublisherSpec",
+        "summary": "Retrieve @airightx/gate-402 Machine Spec & Default Snippets",
+        "responses": { "200": { "description": "Machine-readable gate-402 spec JSON" } }
+      }
+    },
+    "/api/publishers/estimate": {
+      "get": {
+        "operationId": "estimateHypotheticalBotTraffic",
+        "summary": "Hypothetical AI Bot Traffic Scenario Calculator (Phase A Actual Payout: $0.00)",
+        "parameters": [
+          { "name": "monthlyBotRequests", "in": "query", "schema": { "type": "integer", "default": 50000 } },
+          { "name": "contentTier", "in": "query", "schema": { "type": "string", "default": "specialist_research" } },
+          { "name": "captureRatePct", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 100, "default": 35 } }
+        ],
+        "responses": { "200": { "description": "Hypothetical scenario JSON" } }
+      }
+    },
+    "/api/metrics/public": {
+      "get": {
+        "operationId": "getPublicEdgeHealth",
+        "summary": "Retrieve Public Edge Telemetry Schema, Signing Mode & Durable Ledger Status",
+        "responses": { "200": { "description": "Edge health & registry links JSON" } }
+      }
+    },
     "/badges/live.svg": {
       "get": {
-        "operationId": "getMarketBenchTrustBadgeSvg",
-        "summary": "Render Dynamic MarketBench Trust Badge SVG",
+        "operationId": "renderSelfReportedDemoBadgeSvg",
+        "summary": "Render Self-Reported Demo SVG Badge (Non-Authoritative)",
         "parameters": [
-          { "name": "score", "in": "query", "required": false, "description": "MarketBench Quality Score (0..100)", "schema": { "type": "integer", "minimum": 0, "maximum": 100, "default": 95 } },
-          { "name": "label", "in": "query", "required": false, "description": "Left badge text label (max 24 chars)", "schema": { "type": "string", "maxLength": 24, "default": "airightx trust" } }
+          { "name": "score", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 100, "default": 0 } },
+          { "name": "label", "in": "query", "schema": { "type": "string", "maxLength": 24, "default": "self-reported demo" } }
         ],
-        "responses": {
-          "200": {
-            "description": "SVG badge image",
-            "content": { "image/svg+xml": { "schema": { "type": "string" } } }
-          }
-        }
+        "responses": { "200": { "description": "SVG badge image", "content": { "image/svg+xml": { "schema": { "type": "string" } } } } }
       }
     },
     "/llms.txt": {
       "get": {
         "operationId": "getLlmsTxt",
-        "summary": "Retrieve Concise LLM / Agent Discovery Index (llms.txt)",
-        "responses": {
-          "200": {
-            "description": "Markdown plain text discovery guide",
-            "content": { "text/plain": { "schema": { "type": "string" } } }
-          }
-        }
+        "summary": "Retrieve Concise LLM / Agent Discovery Index",
+        "responses": { "200": { "description": "Markdown plain text discovery guide", "content": { "text/plain": { "schema": { "type": "string" } } } } }
       }
     },
-    "/v1/licenses/{policyId}/evaluate": {
-      "post": {
-        "operationId": "evaluateLicensePolicyV1",
-        "summary": "Phase A API: Deterministic License Evaluation & SHA-256 Snapshot Pinning",
-        "description": "Hosted on https://api.airightx.com (invite-only JWT + Ed25519). Evaluates territory, rights, and pinned expectedPolicySnapshotHash (returns HTTP 409 CONFLICT if seller mutates terms mid-flight).",
-        "parameters": [
-          { "name": "policyId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
-        ],
-        "responses": {
-          "200": { "description": "Deterministic ALLOW / DENY / REVIEW_REQUIRED quote with non-authoritative boundary" },
-          "409": { "description": "POLICY_SNAPSHOT_MISMATCH — mid-flight bait-and-switch price mutation blocked" }
-        }
-      }
-    },
-    "/v1/settlements/simulate": {
-      "post": {
-        "operationId": "simulateDoubleEntrySettlementV1",
-        "summary": "Phase A API: Zero-Drift Double-Entry Simulation Settlement",
-        "description": "Hosted on https://api.airightx.com (invite-only). Allocates multi-hop royalties with Largest-Remainder integer math (DEBIT == CREDIT, drift = 0, payoutEligible = false).",
-        "responses": {
-          "200": { "description": "Balanced simulation settlement statement with Ed25519 receipt digest" }
-        }
+    "/llms-full.txt": {
+      "get": {
+        "operationId": "getLlmsFullTxt",
+        "summary": "Retrieve Full Live Sandbox Technical Reference",
+        "responses": { "200": { "description": "Full Markdown technical reference", "content": { "text/plain": { "schema": { "type": "string" } } } } }
       }
     }
   }

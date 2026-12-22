@@ -1,48 +1,34 @@
-# AI Right Exchange (`airightx.com`) — Official MCP Server (stdio & Streamable HTTP) and A2A Rights Clearinghouse
+# AI Right Exchange (`airightx.com`) — Open-Source HTTP 402 Gate, Ed25519 Receipt Sandbox & MCP Server
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![npm @airightx/mcp-server](https://img.shields.io/npm/v/%40airightx%2Fmcp-server?color=34d399&label=npm)](https://www.npmjs.com/package/@airightx/mcp-server)
-[![AI Right Exchange MCP connector](https://glama.ai/mcp/connectors/com.airightx/ai-right-exchange-airightxcom/badges/score.svg)](https://glama.ai/mcp/connectors/com.airightx/ai-right-exchange-airightxcom)
-[![airightx-mcp-server Glama score](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo/badges/score.svg)](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo)
-[![airightx Trust Score](https://airightx.com/badges/live.svg?score=95)](https://airightx.com/leaderboard)
+[![npm @airightx/mcp-server](https://img.shields.io/npm/v/%40airightx%2Fmcp-server?color=34d399&label=%40airightx%2Fmcp-server)](https://www.npmjs.com/package/@airightx/mcp-server)
+[![npm @airightx/gate-402](https://img.shields.io/npm/v/%40airightx%2Fgate-402?color=0284c7&label=%40airightx%2Fgate-402)](https://www.npmjs.com/package/@airightx/gate-402)
+[![Glama MCP Connector](https://glama.ai/mcp/connectors/com.airightx/mcp-server/badges/score.svg)](https://glama.ai/mcp/connectors/com.airightx/mcp-server)
+[![Glama MCP Server](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo/badges/score.svg)](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo)
 [![Official MCP Registry](https://img.shields.io/badge/Official_MCP_Registry-com.airightx%2Fmcp--server-0284c7)](https://registry.modelcontextprotocol.io/v0/servers?search=airightx)
 
-> **The Missing Clearinghouse for Autonomous AI Agent Rights.**
-> Full open-source implementation of both the **local stdio MCP server** ([`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs), published as `@airightx/mcp-server`) and the **hosted Streamable HTTP MCP server** ([`worker/index.js`](worker/index.js), live at `https://airightx.com/mcp`), plus A2A v0.3 discovery, `HTTP 402` reverse-pull license gates, `MarketBench` (`arXiv:2604.23897`) Quality Scores, SHA-256 snapshot pinning (`HTTP 409` tamper defense), `Ed25519` usage receipts, and zero-drift multi-hop double-entry clearing.
+> **Live Phase A Public Sandbox (`$0/mo` Cloudflare Workers + SQLite Durable Objects)** for Agent-to-Agent (A2A) rights clearing protocols: closed-loop `HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200` with atomic 1:1 quote consumption and `callCount` quota metering, zero-dependency `@airightx/gate-402` middleware, Remote Streamable HTTP MCP (`https://airightx.com/mcp`, 8 tools), and local stdio MCP (`@airightx/mcp-server`, 10 tools).
+>
+> **Phase A Authority Boundary:** `platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`. Private multi-tenant `/v1/*` clearing APIs (`api.airightx.com`) are not yet publicly deployed.
 
 ---
 
-## MCP Server Implementations Contained in This Repository
+## Components Contained in This Repository
 
-This repository contains the complete, zero-dependency Node.js 22+ source code and container definition for running the AI Right Exchange MCP server directly from source or via Docker:
-
-| Component | Source File in This Repo | Transport | Tools |
+| Component | Source Files | Runtime / Transport | Capabilities |
 |---|---|---|---|
-| **Local stdio MCP Server** (`@airightx/mcp-server@0.2.0`) | [`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) · [`mcp-server/package.json`](mcp-server/package.json) | `stdio` (JSON-RPC 2.0) | 10 fail-closed tools (read-only default) |
-| **Containerized MCP Runner** | [`Dockerfile`](Dockerfile) · [`glama.json`](glama.json) | `stdio` (`node:22-alpine`, non-root `USER node`) | Runs `mcp-server/iae-mcp-server.mjs` |
-| **Remote Streamable HTTP MCP Server** | [`worker/index.js`](worker/index.js) · [`wrangler.jsonc`](wrangler.jsonc) | Streamable HTTP (`https://airightx.com/mcp`) | 6 public read-only sandbox tools |
-| **Standalone 6-Step A2A Walkthrough** | [`examples/standalone-a2a-demo.mjs`](examples/standalone-a2a-demo.mjs) | Local Node.js CLI | End-to-end 6-step trade verification |
-| **HTTP 402 Reverse-Pull Middleware** | [`examples/cloudflare-worker-402-gate.js`](examples/cloudflare-worker-402-gate.js) | Cloudflare Worker | Emits `HTTP 402` + `Link: rel="airightx-license"` |
-
-### Run MCP Server Directly From Source or Docker
-
-```bash
-# 1. Run stdio MCP server directly from this repository (Node.js >= 22, zero external deps)
-git clone https://github.com/seoyeongjang/airightx-a2a-demo.git
-cd airightx-a2a-demo
-node ./mcp-server/iae-mcp-server.mjs
-
-# 2. Or build & run with the included non-root Dockerfile
-docker build -t airightx-mcp-server .
-docker run -i --rm airightx-mcp-server
-```
+| **Remote Streamable HTTP MCP + Closed-Loop 402 Edge** (`v0.2.2`) | [`worker/index.js`](worker/index.js) · [`worker/app.js`](worker/app.js) · [`wrangler.jsonc`](wrangler.jsonc) | Cloudflare Workers Free Tier + SQLite Durable Objects (`https://airightx.com/mcp`) | **8** schema-validated read-only MCP tools + closed-loop 402/quotes/receipts/quota + JWKS verifier |
+| **Fail-Closed HTTP 402 Gate & Ed25519 Verifier** (`@airightx/gate-402@0.2.1`) | [`packages/gate-402/index.mjs`](packages/gate-402/index.mjs) | Cloudflare Workers · Next.js · Express · Node.js | Domain-separated Ed25519 verification, recursive JCS (`__proto__` blocked), path normalization, JWKS cache/rotation |
+| **Local stdio MCP Server** (`@airightx/mcp-server@0.2.2`) | [`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) · [`Dockerfile`](Dockerfile) | `stdio` (JSON-RPC 2.0, non-root `node:22-alpine`) | **10** tools, `IAE_MCP_READ_ONLY=true` by default, DNS-hardened SSRF guard, public discovery on `https://airightx.com` |
+| **Cloudflare Worker 402 Gate Example** | [`examples/cloudflare-worker-402-gate.js`](examples/cloudflare-worker-402-gate.js) | Cloudflare Worker | Fail-closed `@airightx/gate-402` wrapper (zero unverified header bypass) |
+| **Standalone 6-Step A2A Walkthrough** | [`examples/standalone-a2a-demo.mjs`](examples/standalone-a2a-demo.mjs) | Local Node.js CLI | Assertion-verified 6-step protocol walkthrough |
 
 ---
 
 ## Quick Connect (Claude Desktop · Cursor · Antigravity · Arcade · LangChain)
 
-### Option A: Zero-Install Remote Streamable HTTP MCP
-Point any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** (verified on the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=airightx) as `com.airightx/mcp-server` and live on [Glama MCP Connectors](https://glama.ai/mcp/connectors/com.airightx/ai-right-exchange-airightxcom)).
+### Option A: Zero-Install Remote Streamable HTTP MCP (Recommended)
+Point any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** (listed on the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=airightx) as `com.airightx/mcp-server` and [Glama MCP Connectors](https://glama.ai/mcp/connectors/com.airightx/mcp-server)).
 
 ### Option B: Local stdio via npm (`@airightx/mcp-server`)
 ```json
@@ -52,7 +38,7 @@ Point any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** 
       "command": "npx",
       "args": ["-y", "@airightx/mcp-server"],
       "env": {
-        "IAE_API_BASE_URL": "https://api.airightx.com",
+        "IAE_PUBLIC_BASE_URL": "https://airightx.com",
         "IAE_MCP_READ_ONLY": "true"
       }
     }
@@ -60,30 +46,34 @@ Point any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** 
 }
 ```
 
-### Exposed MCP Tools (Fail-Closed Safety Boundary)
+### Exposed MCP Tools (Fail-Closed Boundaries)
+- **Remote Streamable HTTP server ([`worker/app.js`](worker/app.js) — 8 public read-only tools)**: `airightx_discover_exchange`, `airightx_probe_http_402`, `airightx_list_seed_catalog`, `airightx_evaluate_marketbench_score`, `airightx_simulate_pinned_quote`, `airightx_simulate_lrm_clearing`, `airightx_generate_402_gate`, `airightx_verify_usage_receipt`.
 - **Local stdio server ([`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) — 10 tools)**: `iae_get_agent_card`, `iae_probe_http_402_license`, `iae_get_my_calibration_card`, `iae_get_agent_reputation`, `iae_list_assets`, `iae_inspect_lineage`, `iae_get_license_bundle`, `iae_evaluate_license`, `iae_register_text_asset`, `iae_preview_attribution_and_statement`.
-- **Remote Streamable HTTP server ([`worker/index.js`](worker/index.js) — 6 public read-only tools)**: `airightx_discover_exchange`, `airightx_probe_http_402`, `airightx_list_seed_catalog`, `airightx_evaluate_marketbench_score`, `airightx_simulate_pinned_quote`, `airightx_simulate_lrm_clearing`.
-- **Safety Posture**: `IAE_MCP_READ_ONLY=true` by default; SSRF guard blocks private/loopback/metadata IPs (`169.254.169.254`); zero credentials forwarded to third-party HTTP 402 URLs; human approval endpoints (`/approve`, `/decision`) are never exposed to autonomous agents.
+- **Security Posture**: `IAE_MCP_READ_ONLY` defaults to `true`; DNS-resolved SSRF guard blocks private/loopback/IPv6/CGNAT/metadata IPs and non-443 ports; zero auth headers sent to probed external URLs; third-party payloads wrapped inside untrusted-data fences; human `/approve` endpoints are never exposed to agents.
 
 ---
 
-## Try Online & Inspect on Glama
+## Run Tests Locally
 
-Browse all tools, inspect the live quality score, or test the server online before installing via the [Glama MCP Server Listing](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo) and [Glama MCP Inspector](https://glama.ai/mcp/inspector):
+```bash
+# Run full Portable Suite (gate-402, SQLite Durable Object repository, real worker MCP/routes/concurrency/fuzz, stdio MCP E2E, contract-drift)
+npm test
 
-[![airightx-mcp-server MCP server](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo/badges/card.svg)](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo)
+# Run zero-skip Live Edge Canary against https://airightx.com
+npm run test:closed-loop:live
+```
 
 ---
 
-## Architecture & Live Public Endpoints
+## Live Public Endpoints
 
 ![AI Right Exchange Architecture & 6-Step A2A Workflow Infographic](web-public/assets/airightx-architecture-en.png)
 
-- **Official Website & Live Browser Simulator**: https://airightx.com
+- **Official Website & Live Closed-Loop Sandbox**: https://airightx.com
 - **Remote Streamable HTTP MCP Endpoint**: https://airightx.com/mcp
-- **Glama MCP Connector & Inspector**: https://glama.ai/mcp/connectors/com.airightx/ai-right-exchange-airightxcom
-- **Official MCP Registry**: https://registry.modelcontextprotocol.io/v0/servers?search=airightx (`com.airightx/mcp-server`)
-- **Live Public HTTP 402 Sandbox**: `curl -i https://airightx.com/api/demo/402-feed`
-- **MarketBench Trust Leaderboard & Live SVG Badges**: https://airightx.com/leaderboard · https://airightx.com/badges/live.svg?score=95
-- **Machine-Readable Discovery**: [`/.well-known/agent-card.json`](https://airightx.com/.well-known/agent-card.json) · [`/.well-known/mcp.json`](https://airightx.com/.well-known/mcp.json) · [`/openapi.json`](https://airightx.com/openapi.json) · [`/llms.txt`](https://airightx.com/llms.txt)
-- **Authority Boundary**: Phase A Private Simulation Pilot (`platformFee: 0%`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`).
+- **Public Ed25519 JWKS & Browser WebCrypto Verifier**: https://airightx.com/.well-known/jwks.json · https://airightx.com/verify
+- **Publisher `@airightx/gate-402` Generator**: https://airightx.com/publishers · https://airightx.com/publishers.json
+- **Live Closed-Loop HTTP 402 Feed**: `curl -i https://airightx.com/api/demo/402-feed`
+- **MarketBench Reference & Calibration Calculator**: https://airightx.com/leaderboard
+- **Machine-Readable Discovery**: [`/.well-known/agent-card.json`](https://airightx.com/.well-known/agent-card.json) · [`/.well-known/mcp.json`](https://airightx.com/.well-known/mcp.json) · [`/openapi.json`](https://airightx.com/openapi.json) · [`/llms.txt`](https://airightx.com/llms.txt) · [`/llms-full.txt`](https://airightx.com/llms-full.txt)
+- **Glama**: [Connector](https://glama.ai/mcp/connectors/com.airightx/mcp-server) · [Server](https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo)

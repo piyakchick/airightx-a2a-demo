@@ -5,16 +5,34 @@
   "observability": {
     "enabled": true
   },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SANDBOX_LEDGER_DO",
+        "class_name": "SandboxLedgerDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "SandboxLedgerDO"
+      ]
+    }
+  ],
   "assets": {
     "directory": "./web-public",
     "binding": "ASSETS",
     "run_worker_first": [
       "/mcp",
+      "/mcp/*",
       "/api/*",
       "/badges/*",
       "/publishers.json",
       "/.well-known/*",
       "/llms.txt",
+      "/llms-full.txt",
       "/openapi.json"
     ]
   }

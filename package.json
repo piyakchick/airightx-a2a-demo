@@ -1,16 +1,20 @@
 {
   "name": "airightx-a2a-demo",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
-  "description": "30-second live Agent-to-Agent (A2A) rights trade demo for airightx.com: /.well-known/agent.json, HTTP 402 license gate, MarketBench Quality Score, anti-bait-and-switch SHA-256 pinning, and zero-drift double-entry clearing.",
+  "description": "Open-source Phase A public sandbox for airightx.com: Cloudflare Workers + SQLite Durable Objects closed-loop HTTP 402 gate, domain-separated Ed25519 receipts, Remote Streamable HTTP MCP (8 tools), @airightx/gate-402, and @airightx/mcp-server (10 tools).",
   "scripts": {
     "demo": "node ./examples/standalone-a2a-demo.mjs",
-    "test:adversarial": "node ./examples/adversarial-boundary-test.mjs",
     "test:gate402": "node ./packages/gate-402/test-gate-402.mjs",
+    "test:mcp": "node ./mcp-server/test-mcp-e2e.mjs",
+    "test:worker-fuzz": "node ./tests/worker-mcp-fuzz.test.mjs",
+    "test:adversarial": "node ./examples/adversarial-boundary-test.mjs",
     "test:closed-loop": "node ./examples/test-closed-loop-402.mjs local",
     "test:closed-loop:live": "node ./examples/test-closed-loop-402.mjs live",
-    "test": "node ./packages/gate-402/test-gate-402.mjs && node ./examples/adversarial-boundary-test.mjs && node ./examples/test-closed-loop-402.mjs local"
+    "test:drift": "node ./tests/contract-drift.test.mjs",
+    "test:portable": "node ./packages/gate-402/test-gate-402.mjs && node ./mcp-server/test-mcp-e2e.mjs && node ./tests/worker-mcp-fuzz.test.mjs && node ./examples/adversarial-boundary-test.mjs && node ./examples/test-closed-loop-402.mjs local && node ./tests/contract-drift.test.mjs && node ./examples/standalone-a2a-demo.mjs",
+    "test": "npm run test:portable"
   },
   "engines": {
     "node": ">=22.0.0"

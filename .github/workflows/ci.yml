@@ -1,0 +1,53 @@
+name: CI (Portable Suite, Worker Dry-Run & Docker Smoke)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-suite:
+    name: Portable Suite (Node 24 — Gate-402, SQLite DO, Worker MCP/Fuzz, Stdio MCP, Drift)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run @airightx/gate-402 hardened suite
+        run: node ./packages/gate-402/test-gate-402.mjs
+      - name: Run @airightx/mcp-server stdio E2E & SSRF suite
+        run: node ./mcp-server/test-mcp-e2e.mjs
+      - name: Run Worker MCP 8-tools & fuzz suite
+        run: node ./tests/worker-mcp-fuzz.test.mjs
+      - name: Run real-worker & SQLite DO adversarial concurrency suite
+        run: node ./examples/adversarial-boundary-test.mjs
+      - name: Run zero-skip closed-loop 402 suite (local)
+        run: node ./examples/test-closed-loop-402.mjs local
+      - name: Run Option A contract-drift & truthfulness suite
+        run: node ./tests/contract-drift.test.mjs
+      - name: Run standalone 6-step A2A walkthrough
+        run: node ./examples/standalone-a2a-demo.mjs
+      - name: Verify Cloudflare Worker bundle dry-run
+        run: npx -y wrangler@4 deploy --dry-run
+
+  docker-smoke:
+    name: Non-Root Docker Build & Stdio Smoke Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build non-root MCP Docker image
+        run: docker build -t airightx-mcp-server:ci .
+      - name: Smoke test stdio initialize + tools/list + default read-only lock inside container
+        run: |
+          OUT=$(printf '%s\n%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | docker run -i --rm airightx-mcp-server:ci)
+          echo "$OUT" | grep -q '"version":"0.2.2"'
+          echo "$OUT" | grep -q '"iae_probe_http_402_license"'

@@ -1,14 +1,13 @@
 {
   "mcpServers": {
-    "airightx": {
-      "command": "node",
-      "args": [
-        "D:/IAE/operations/mcp-server-prototype/iae-mcp-server.mjs"
-      ],
+    "airightx-remote": {
+      "url": "https://airightx.com/mcp"
+    },
+    "airightx-stdio": {
+      "command": "npx",
+      "args": ["-y", "@airightx/mcp-server"],
       "env": {
-        "IAE_API_BASE_URL": "https://api.airightx.com",
-        "IAE_TENANT_ID": "<YOUR_TENANT_UUID>",
-        "IAE_BEARER_TOKEN": "<SHORT_LIVED_OIDC_JWT_OR_DELEGATED_TOKEN>",
+        "IAE_PUBLIC_BASE_URL": "https://airightx.com",
         "IAE_MCP_READ_ONLY": "true"
       }
     }

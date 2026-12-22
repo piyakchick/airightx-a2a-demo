@@ -1,37 +1,48 @@
 #!/usr/bin/env node
 /**
- * @airightx/mcp-server v0.2.1 (stdio JSON-RPC 2.0 MCP Server)
+ * @airightx/mcp-server v0.2.2 (stdio JSON-RPC 2.0 MCP Server)
  *
- * Bridges MCP-compatible AI agents (Claude Desktop, Cursor, Antigravity, LangChain, CrewAI)
- * to AI Right Exchange (https://api.airightx.com) under strict fail-closed security boundaries:
- *   1. Public discovery (GET /.well-known/agent.json) & HTTP 402 license probing without leaking secrets.
- *   2. Strict Read vs Write separation + optional IAE_MCP_READ_ONLY=true lockdown.
- *   3. Untrusted third-party asset payloads fenced inside untrustedAssetData blocks.
- *   4. Human approval gates (/approve, /decision) are intentionally NEVER exposed.
- *   5. MarketBench (arXiv:2604.23897) Self-Knowledge Calibration Card & Quality Score Reputation tools.
- *   6. Non-authoritative boundary always surfaced (financialEffect: false, payoutEligible: false).
+ * Hardened fail-closed MCP adapter for AI Right Exchange (https://airightx.com):
+ *   1. Read-only by default (IAE_MCP_READ_ONLY defaults to "true"; write tools require explicit "false").
+ *   2. Public discovery defaults to live https://airightx.com (zero NXDOMAIN crashes out of the box);
+ *      private /v1/* tenant routes require explicit HTTPS IAE_API_BASE_URL + credentials.
+ *   3. DNS-resolved SSRF guard blocking IPv6 literals ([::1], [::ffff:169.254.169.254], ULA, link-local),
+ *      RFC 1918, 0.0.0.0/8, 127.0.0.0/8, CGNAT 100.64.0.0/10, trailing dots, and non-443 ports.
+ *   4. Strict runtime JSON Schema validation on all 10 tools + untrusted-data fencing on external payloads.
+ *   5. Honest counterparty reputation: never fabricates 80/100 on 0 samples or substitutes caller audit logs.
+ *   6. Human approval gates (/approve, /decision) are intentionally NEVER exposed.
  */
 
 import { randomUUID } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { createInterface } from "node:readline";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const SERVER_INFO = Object.freeze({
   name: "airightx-mcp-server",
-  version: "0.2.1"
+  version: "0.2.2"
 });
 
-const SUPPORTED_PROTOCOL_VERSION = "2025-03-26";
+const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(["2025-03-26", "2024-11-05"]);
+const MAX_STDIN_LINE_BYTES = 262_144;
+const MAX_HTTP_RESPONSE_BYTES = 1_048_576;
+const MAX_CONCURRENT_RPC = 16;
 
-const BASE_URL = (process.env.IAE_API_BASE_URL || "https://api.airightx.com").replace(/\/+$/u, "");
+const PUBLIC_BASE_URL = (process.env.IAE_PUBLIC_BASE_URL || "https://airightx.com").replace(/\/+$/u, "");
+const RAW_PRIVATE_API_BASE_URL = (process.env.IAE_API_BASE_URL || "").trim().replace(/\/+$/u, "");
 const TENANT_ID = (process.env.IAE_TENANT_ID || "").trim();
 const BEARER_TOKEN = (process.env.IAE_BEARER_TOKEN || "").trim();
-const READ_ONLY_MODE = String(process.env.IAE_MCP_READ_ONLY || "false").toLowerCase() === "true";
+// Fail-closed default: READ_ONLY_MODE is TRUE unless operator explicitly sets IAE_MCP_READ_ONLY=false
+const READ_ONLY_MODE = String(process.env.IAE_MCP_READ_ONLY ?? "true").toLowerCase() !== "false";
 const ALLOW_LOCAL_HTTP_402_PROBE = String(process.env.IAE_ALLOW_LOCAL_402_PROBE || "false").toLowerCase() === "true";
 const REQUEST_TIMEOUT_MS = Math.min(Math.max(Number(process.env.IAE_REQUEST_TIMEOUT_MS || 10_000), 1_000), 30_000);
 
 const AUTHORITY_BOUNDARY = Object.freeze({
-  mcpAdapterMode: "STDIO_V0_2_1",
+  mcpAdapterMode: "STDIO_V0_2_2",
   readOnlyLocked: READ_ONLY_MODE,
+  platformFeePercent: 0,
   legalAuthority: false,
   financialAuthority: false,
   payoutEligible: false,
@@ -39,311 +50,170 @@ const AUTHORITY_BOUNDARY = Object.freeze({
   reputationIsTechnicalOperationalMetricOnly: true
 });
 
-const TOOLS = [
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const SHA256_RE = /^[0-9a-f]{64}$/iu;
+const TERRITORY_RE = /^[A-Z]{2,8}$/u;
+
+export const TOOLS = Object.freeze([
   {
     name: "iae_get_agent_card",
     title: "Get AI Right Exchange A2A Agent Card",
     description:
-      "Public read-only discovery: fetch the AI Right Exchange (airightx.com) A2A Agent Card from GET /.well-known/agent.json to inspect capabilities, authentication schemes, skills, and non-authoritative boundaries.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false
-    },
-    annotations: {
-      title: "Get AI Right Exchange A2A Agent Card",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
-    }
+      "Public read-only discovery: fetch the live AI Right Exchange A2A v0.3 Agent Card from https://airightx.com/.well-known/agent-card.json (or configured private IAE_API_BASE_URL) to inspect capabilities, endpoints, and Phase A boundaries.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { title: "Get AI Right Exchange A2A Agent Card", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "iae_probe_http_402_license",
     title: "Probe External URL for HTTP 402 License Gate",
     description:
-      "Public read-only HTTP 402 Payment/License Required detector: safely probes a target HTTPS URL (without sending bearer tokens or following arbitrary redirects; blocks private/metadata IPs) to detect Link rel='airightx-license', X-IAE-Policy-Id, and X-IAE-Asset-Id headers.",
+      "Public read-only HTTP 402 detector: safely probes a public HTTPS URL (without sending bearer tokens or following redirects; blocks private/loopback/IPv6/CGNAT/metadata IPs after DNS resolution) and returns fenced Link, WWW-Authenticate, quoteEndpoint, and receiptEndpoint metadata.",
     inputSchema: {
       type: "object",
       required: ["targetUrl"],
       properties: {
         targetUrl: {
           type: "string",
+          minLength: 8,
+          maxLength: 512,
           description: "Public HTTPS URL of an external resource or data endpoint to probe for HTTP 402 AI Right Exchange license metadata."
         }
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "Probe External URL for HTTP 402 License Gate",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: true
-    }
+    annotations: { title: "Probe External URL for HTTP 402 License Gate", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
   },
   {
     name: "iae_list_assets",
     title: "List Registered Workspace Assets",
     description:
-      "Tenant read-only: list registered text assets in the active tenant workspace using bounded cursor pagination (GET /v1/assets/page). Third-party titles and descriptions are fenced inside untrustedAssetData.",
+      "Tenant read-only (requires private IAE_API_BASE_URL + credentials): list registered text assets using bounded cursor pagination (GET /v1/assets/page). All third-party titles and descriptions are fenced inside untrustedAssetData.",
     inputSchema: {
       type: "object",
       properties: {
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 50,
-          default: 10,
-          description: "Maximum number of asset items to return per page (1 to 50, default 10)."
-        },
-        cursor: {
-          type: "string",
-          description: "Optional opaque pagination cursor returned by a previous iae_list_assets call."
-        }
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 10, description: "Max items per page (1..50, default 10)." },
+        cursor: { type: "string", minLength: 1, maxLength: 256, description: "Optional pagination cursor." }
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "List Registered Workspace Assets",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
-    }
+    annotations: { title: "List Registered Workspace Assets", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "iae_inspect_lineage",
     title: "Inspect Upstream Asset Provenance Lineage",
     description:
-      "Tenant read-only: traverse the upstream provenance derivation graph for an asset up to 8 hops (GET /v1/assets/{assetId}/ancestors) to inspect parent datasets, derivation edges, and attribution ancestors before quoting or clearing.",
+      "Tenant read-only (requires private IAE_API_BASE_URL + credentials): traverse upstream provenance derivation graph up to 8 hops (GET /v1/assets/{assetId}/ancestors).",
     inputSchema: {
       type: "object",
       required: ["assetId"],
       properties: {
-        assetId: {
-          type: "string",
-          format: "uuid",
-          description: "UUID of the target registered asset whose upstream provenance ancestors should be inspected."
-        },
-        versionId: {
-          type: "string",
-          format: "uuid",
-          description: "Optional specific asset version UUID; defaults to the asset's latest version when omitted."
-        },
-        depth: {
-          type: "integer",
-          minimum: 1,
-          maximum: 8,
-          default: 4,
-          description: "Maximum upstream derivation hop depth to traverse (integer 1 to 8, default 4)."
-        }
+        assetId: { type: "string", format: "uuid", description: "Target registered asset UUID." },
+        versionId: { type: "string", format: "uuid", description: "Optional specific asset version UUID." },
+        depth: { type: "integer", minimum: 1, maximum: 8, default: 4, description: "Max hop depth (1..8, default 4)." }
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "Inspect Upstream Asset Provenance Lineage",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
-    }
+    annotations: { title: "Inspect Upstream Asset Provenance Lineage", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "iae_get_license_bundle",
     title: "Get Approved License Policies and SHA-256 Snapshots",
     description:
-      "Tenant read-only: fetch approved license policies, territory/use rules, fee schedules, and pinned 64-hex SHA-256 snapshotHash values for an asset (GET /v1/assets/{assetId}/licenses). Call this before iae_evaluate_license to obtain expectedPolicySnapshotHash.",
+      "Tenant read-only (requires private IAE_API_BASE_URL + credentials): fetch approved license policies and pinned 64-hex SHA-256 snapshotHash values (GET /v1/assets/{assetId}/licenses).",
     inputSchema: {
       type: "object",
       required: ["assetId"],
       properties: {
-        assetId: {
-          type: "string",
-          format: "uuid",
-          description: "UUID of the registered asset to retrieve active license policies and pinned SHA-256 snapshot hashes for."
-        },
-        versionId: {
-          type: "string",
-          format: "uuid",
-          description: "Optional specific asset version UUID to filter license policies; omits filtering when not provided."
-        }
+        assetId: { type: "string", format: "uuid", description: "Registered asset UUID." },
+        versionId: { type: "string", format: "uuid", description: "Optional specific asset version UUID." }
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "Get Approved License Policies and SHA-256 Snapshots",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
-    }
+    annotations: { title: "Get Approved License Policies and SHA-256 Snapshots", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "iae_evaluate_license",
     title: "Evaluate License Terms with Pinned SHA-256 Quote",
     description:
-      "Audited write (blocked if IAE_MCP_READ_ONLY=true): deterministically evaluate an intended AI agent use against a pinned license snapshotHash (POST /v1/licenses/{policyId}/evaluate) to receive ALLOW, DENY, or REVIEW_REQUIRED and a provisional multi-currency quote. Rejects mid-flight price mutations with HTTP 409.",
+      "Audited write (blocked by default unless IAE_MCP_READ_ONLY=false; requires private IAE_API_BASE_URL + credentials): evaluate intended use against a pinned license snapshotHash (POST /v1/licenses/{policyId}/evaluate).",
     inputSchema: {
       type: "object",
       required: ["policyId", "intendedUseType", "territory", "expectedPolicySnapshotHash"],
       properties: {
-        policyId: {
-          type: "string",
-          format: "uuid",
-          description: "UUID of the approved license policy obtained from iae_get_license_bundle or HTTP 402 headers."
-        },
-        intendedUseType: {
-          type: "string",
-          enum: ["ACCESS", "INFERENCE", "TRAINING", "FINE_TUNING", "DERIVATIVE", "REDISTRIBUTION"],
-          description: "Declared AI usage mode being evaluated against the license policy."
-        },
-        purposeCode: {
-          type: "string",
-          default: "GENERAL",
-          description: "Optional declared usage purpose code (default: GENERAL)."
-        },
-        commercialUse: {
-          type: "boolean",
-          default: true,
-          description: "Whether the intended AI agent workflow is commercial (default: true)."
-        },
-        territory: {
-          type: "string",
-          minLength: 2,
-          maxLength: 8,
-          description: "ISO-3166 alpha-2 country or territory code where usage occurs (e.g. US, KR, DE)."
-        },
-        callCount: {
-          type: "integer",
-          minimum: 1,
-          maximum: 1000000,
-          default: 1,
-          description: "Intended number of API or tool calls for provisional quote calculation (default: 1)."
-        },
-        expectedPolicyVersionId: {
-          type: "string",
-          format: "uuid",
-          description: "Optional exact policy version UUID from iae_get_license_bundle for strict version pinning."
-        },
-        expectedPolicySnapshotHash: {
-          type: "string",
-          minLength: 64,
-          maxLength: 64,
-          description: "Exact 64-character hex SHA-256 snapshotHash from iae_get_license_bundle to block bait-and-switch price hikes."
-        },
-        idempotencyKey: {
-          type: "string",
-          minLength: 8,
-          maxLength: 128,
-          description: "Optional client-supplied idempotency key (8-128 chars) to safely deduplicate retries."
-        }
+        policyId: { type: "string", format: "uuid" },
+        intendedUseType: { type: "string", enum: ["ACCESS", "INFERENCE", "TRAINING", "FINE_TUNING", "DERIVATIVE", "REDISTRIBUTION"] },
+        purposeCode: { type: "string", minLength: 1, maxLength: 64, default: "GENERAL" },
+        commercialUse: { type: "boolean", default: true },
+        territory: { type: "string", minLength: 2, maxLength: 8 },
+        callCount: { type: "integer", minimum: 1, maximum: 1000000, default: 1 },
+        expectedPolicyVersionId: { type: "string", format: "uuid" },
+        expectedPolicySnapshotHash: { type: "string", minLength: 64, maxLength: 64 },
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 128 }
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "Evaluate License Terms with Pinned SHA-256 Quote",
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
-    }
+    annotations: { title: "Evaluate License Terms with Pinned SHA-256 Quote", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "iae_register_text_asset",
     title: "Register Text Asset with SHA-256 Hash",
     description:
-      "Audited write (blocked if IAE_MCP_READ_ONLY=true): register a new text/plain intelligence asset with immutable SHA-256 content digest and beneficiary allocation (POST /v1/assets). Does not grant legal publication or financial payout authority.",
+      "Audited write (blocked by default unless IAE_MCP_READ_ONLY=false; requires private IAE_API_BASE_URL + credentials): register a text/plain asset with SHA-256 content digest (POST /v1/assets).",
     inputSchema: {
       type: "object",
       required: ["name", "assetType", "content", "agentIdentityId", "legalPartyId", "beneficiaryId"],
       properties: {
-        name: { type: "string", minLength: 1, maxLength: 120, description: "Human-readable title of the asset (1-120 chars)." },
-        assetType: {
-          type: "string",
-          enum: ["DATASET", "MODEL", "AGENT_SKILL", "WORKFLOW", "KNOWLEDGE_GRAPH", "RESEARCH_NOTE"],
-          description: "Category of the registered intelligence asset."
-        },
-        description: { type: "string", maxLength: 500, description: "Optional concise summary of the asset contents (up to 500 chars)." },
-        content: { type: "string", minLength: 1, maxLength: 65536, description: "Plain-text asset body (up to 64 KiB) hashed with SHA-256." },
-        agentIdentityId: { type: "string", format: "uuid", description: "UUID of the contributing agent identity." },
-        legalPartyId: { type: "string", format: "uuid", description: "UUID of the declaring rights holder legal party." },
-        beneficiaryId: { type: "string", format: "uuid", description: "UUID of the royalty beneficiary receiving 10000 bps allocation." },
-        idempotencyKey: { type: "string", minLength: 8, maxLength: 128, description: "Optional client idempotency key (8-128 chars) to prevent duplicate registrations." }
+        name: { type: "string", minLength: 1, maxLength: 120 },
+        assetType: { type: "string", enum: ["DATASET", "MODEL", "AGENT_SKILL", "WORKFLOW", "KNOWLEDGE_GRAPH", "RESEARCH_NOTE"] },
+        description: { type: "string", maxLength: 500 },
+        content: { type: "string", minLength: 1, maxLength: 65536 },
+        agentIdentityId: { type: "string", format: "uuid" },
+        legalPartyId: { type: "string", format: "uuid" },
+        beneficiaryId: { type: "string", format: "uuid" },
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 128 }
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "Register Text Asset with SHA-256 Hash",
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
-    }
+    annotations: { title: "Register Text Asset with SHA-256 Hash", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "iae_preview_attribution_and_statement",
     title: "Preview Multi-Hop Attribution or Settlement Statement",
     description:
-      "Tenant read-only: inspect a deterministic multi-hop attribution run (GET /v1/attribution-runs/{runId}) or balanced double-entry simulation settlement statement (GET /v1/settlements/{settlementId}). Always non-authoritative (payoutEligible: false).",
+      "Tenant read-only (requires private IAE_API_BASE_URL + credentials): inspect a multi-hop attribution run or simulation settlement statement (payoutEligible: false).",
     inputSchema: {
       type: "object",
       required: ["resourceType", "resourceId"],
       properties: {
-        resourceType: {
-          type: "string",
-          enum: ["attribution_run", "settlement"],
-          description: "Type of clearing artifact to inspect: 'attribution_run' or 'settlement'."
-        },
-        resourceId: {
-          type: "string",
-          format: "uuid",
-          description: "UUID of the attribution run or simulation settlement to retrieve."
-        }
+        resourceType: { type: "string", enum: ["attribution_run", "settlement"] },
+        resourceId: { type: "string", format: "uuid" }
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "Preview Multi-Hop Attribution or Settlement Statement",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
-    }
+    annotations: { title: "Preview Multi-Hop Attribution or Settlement Statement", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "iae_get_my_calibration_card",
-    title: "Compute MarketBench Self-Knowledge Calibration Card",
+    title: "Compute MarketBench-Inspired Self-Knowledge Calibration Card",
     description:
-      "Tenant read-only (MarketBench arXiv:2604.23897 Appendix A): compute a Self-Knowledge Calibration Card from verified tenant audit history and optional run observations to counter overconfident bidding and token cost underestimation.",
+      "Read-only calibration heuristic inspired by MarketBench (arXiv:2604.23897 Appendix A): computes calibration metrics from observed tenant audit events and/or explicit caller-supplied samples. Returns UNSCORED_INSUFFICIENT_DATA when 0 observations exist.",
     inputSchema: {
       type: "object",
       properties: {
-        agentId: { type: "string", minLength: 1, maxLength: 128, description: "Optional identifier label for the calling agent." },
-        statedSuccessProbability: {
-          type: "number",
-          minimum: 0,
-          maximum: 1,
-          description: "Optional current self-reported success probability (0..1) to compare against realized history."
-        },
-        estimatedCalls: {
-          type: "integer",
-          minimum: 1,
-          maximum: 1000000,
-          description: "Optional estimated API/task call budget to compare against historical actual-to-estimated cost ratio."
-        },
+        agentId: { type: "string", minLength: 1, maxLength: 128 },
+        statedSuccessProbability: { type: "number", minimum: 0, maximum: 1 },
+        estimatedCalls: { type: "integer", minimum: 1, maximum: 1000000 },
         historicalSamples: {
           type: "array",
           maxItems: 100,
-          description: "Optional verified run observations [{ statedP, succeeded, estTokens, actualTokens }] for offline calibration calculation.",
           items: {
             type: "object",
             required: ["statedP", "succeeded"],
             properties: {
-              statedP: { type: "number", minimum: 0, maximum: 1, description: "Stated success probability (0..1) before execution." },
-              succeeded: { type: "boolean", description: "Whether the task actually passed verification." },
-              estTokens: { type: "number", minimum: 1, description: "Optional estimated token/cost count before execution." },
-              actualTokens: { type: "number", minimum: 1, description: "Optional realized token/cost count after execution." }
+              statedP: { type: "number", minimum: 0, maximum: 1 },
+              succeeded: { type: "boolean" },
+              estTokens: { type: "number", minimum: 1, maximum: 1000000000 },
+              actualTokens: { type: "number", minimum: 1, maximum: 1000000000 }
             },
             additionalProperties: false
           }
@@ -351,43 +221,30 @@ const TOOLS = [
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "Compute MarketBench Self-Knowledge Calibration Card",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
-    }
+    annotations: { title: "Compute MarketBench-Inspired Self-Knowledge Calibration Card", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "iae_get_agent_reputation",
-    title: "Get MarketBench Seller Quality Score and Escrow Guidance",
+    title: "Evaluate Counterparty Calibration & Escrow Heuristic",
     description:
-      "Tenant read-only (MarketBench Section 6 Scoring Auction): inspect an agent or seller Quality Score (0-100), Brier calibration skill, dispute resilience, and recommended calibrated escrow reserve percentage. Non-financial technical operational metric only.",
+      "Read-only MarketBench-inspired scoring heuristic for a counterparty agentId. Fails closed with UNSCORED_INSUFFICIENT_DATA (qualityScore: null) when no counterparty observations are supplied; never substitutes the caller's own tenant audit log.",
     inputSchema: {
       type: "object",
       required: ["targetAgentId"],
       properties: {
-        targetAgentId: { type: "string", minLength: 1, maxLength: 128, description: "Identifier of the seller or counterparty agent to evaluate." },
-        claimedSlaProbability: {
-          type: "number",
-          minimum: 0,
-          maximum: 1,
-          default: 0.9,
-          description: "Seller's claimed success/SLA probability (used to compute MarketBench overconfidence penalty multiplier 0.5 + p_i)."
-        },
+        targetAgentId: { type: "string", minLength: 1, maxLength: 128 },
+        claimedSlaProbability: { type: "number", minimum: 0, maximum: 1, default: 0.9 },
         historicalSamples: {
           type: "array",
           maxItems: 100,
-          description: "Optional verified historical task outcomes for computing Quality Score and calibration penalties.",
           items: {
             type: "object",
             required: ["statedP", "succeeded"],
             properties: {
-              statedP: { type: "number", minimum: 0, maximum: 1, description: "Stated success probability (0..1)." },
-              succeeded: { type: "boolean", description: "Realized pass/fail outcome." },
-              estTokens: { type: "number", minimum: 1, description: "Optional estimated token/cost count." },
-              actualTokens: { type: "number", minimum: 1, description: "Optional actual token/cost count." }
+              statedP: { type: "number", minimum: 0, maximum: 1 },
+              succeeded: { type: "boolean" },
+              estTokens: { type: "number", minimum: 1, maximum: 1000000000 },
+              actualTokens: { type: "number", minimum: 1, maximum: 1000000000 }
             },
             additionalProperties: false
           }
@@ -395,33 +252,96 @@ const TOOLS = [
       },
       additionalProperties: false
     },
-    annotations: {
-      title: "Get MarketBench Seller Quality Score and Escrow Guidance",
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false
+    annotations: { title: "Evaluate Counterparty Calibration & Escrow Heuristic", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  }
+]);
+
+const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
+
+export function validateToolArgs(schema, args, path = "arguments") {
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    return { ok: false, field: path, expected: "plain object", received: Array.isArray(args) ? "array" : typeof args };
+  }
+  const props = schema.properties || {};
+  const allowedKeys = Object.keys(props);
+  if (schema.additionalProperties === false) {
+    for (const key of Object.keys(args)) {
+      if (!Object.prototype.hasOwnProperty.call(props, key)) {
+        return { ok: false, field: `${path}.${key}`, expected: `one of [${allowedKeys.join(", ")}]`, received: key, allowedKeys };
+      }
     }
   }
-];
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
-const SHA256_RE = /^[0-9a-f]{64}$/iu;
-
-function assertUuid(value, fieldName) {
-  if (typeof value !== "string" || !UUID_RE.test(value)) {
-    throw new Error(`Invalid UUID for field '${fieldName}'.`);
+  if (Array.isArray(schema.required)) {
+    for (const req of schema.required) {
+      if (args[req] === undefined) {
+        return { ok: false, field: `${path}.${req}`, expected: "required field", received: "undefined", allowedKeys };
+      }
+    }
   }
-  return value;
+  for (const [key, propSchema] of Object.entries(props)) {
+    const val = args[key];
+    if (val === undefined) continue;
+    const err = validateSchemaValue(propSchema, val, `${path}.${key}`);
+    if (err) return err;
+  }
+  return { ok: true };
 }
 
-function redactSecrets(text) {
+function validateSchemaValue(schema, val, field) {
+  if (schema.type === "string") {
+    if (typeof val !== "string") return { ok: false, field, expected: "string", received: typeof val };
+    if (schema.minLength !== undefined && val.length < schema.minLength) return { ok: false, field, expected: `minLength ${schema.minLength}`, received: `length ${val.length}` };
+    if (schema.maxLength !== undefined && val.length > schema.maxLength) return { ok: false, field, expected: `maxLength ${schema.maxLength}`, received: `length ${val.length}` };
+    if (schema.enum && !schema.enum.includes(val)) return { ok: false, field, expected: `enum [${schema.enum.join(", ")}]`, received: val };
+    if (schema.format === "uuid" && !UUID_RE.test(val)) return { ok: false, field, expected: "uuid", received: val };
+    return null;
+  }
+  if (schema.type === "boolean") {
+    if (typeof val !== "boolean") return { ok: false, field, expected: "boolean", received: typeof val };
+    return null;
+  }
+  if (schema.type === "number" || schema.type === "integer") {
+    if (typeof val !== "number" || !Number.isFinite(val)) return { ok: false, field, expected: schema.type, received: String(val) };
+    if (schema.type === "integer" && !Number.isSafeInteger(val)) return { ok: false, field, expected: "safe integer", received: String(val) };
+    if (schema.minimum !== undefined && val < schema.minimum) return { ok: false, field, expected: `>= ${schema.minimum}`, received: String(val) };
+    if (schema.maximum !== undefined && val > schema.maximum) return { ok: false, field, expected: `<= ${schema.maximum}`, received: String(val) };
+    return null;
+  }
+  if (schema.type === "object") {
+    if (!val || typeof val !== "object" || Array.isArray(val)) return { ok: false, field, expected: "object", received: val === null ? "null" : typeof val };
+    if (schema.properties) {
+      const sub = validateToolArgs(schema, val, field);
+      if (!sub.ok) return sub;
+    }
+    return null;
+  }
+  if (schema.type === "array") {
+    if (!Array.isArray(val)) return { ok: false, field, expected: "array", received: typeof val };
+    if (schema.minItems !== undefined && val.length < schema.minItems) return { ok: false, field, expected: `minItems ${schema.minItems}`, received: `length ${val.length}` };
+    if (schema.maxItems !== undefined && val.length > schema.maxItems) return { ok: false, field, expected: `maxItems ${schema.maxItems}`, received: `length ${val.length}` };
+    if (schema.items) {
+      for (let i = 0; i < val.length; i++) {
+        const itemErr = validateSchemaValue(schema.items, val[i], `${field}[${i}]`);
+        if (itemErr) return itemErr;
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+export function redactSecrets(text) {
   if (typeof text !== "string") return "";
   let safe = text;
-  if (BEARER_TOKEN && BEARER_TOKEN.length >= 8) {
-    safe = safe.split(BEARER_TOKEN).join("[REDACTED_TOKEN]");
+  if (BEARER_TOKEN) {
+    for (const variant of [BEARER_TOKEN, encodeURIComponent(BEARER_TOKEN), JSON.stringify(BEARER_TOKEN).slice(1, -1)]) {
+      if (variant && variant.length >= 4) {
+        safe = safe.split(variant).join("[REDACTED_TOKEN]");
+      }
+    }
   }
   safe = safe.replace(/Bearer\s+[A-Za-z0-9._\-+/=]+/giu, "Bearer [REDACTED_TOKEN]");
+  safe = safe.replace(/("(?:d|apiKey|secret|privateKey|authorization)"\s*:\s*")[^"]*"/giu, '$1[REDACTED]"');
   return safe;
 }
 
@@ -437,36 +357,129 @@ function wrapUntrustedData(payload, sourceLabel) {
   };
 }
 
-function validateProbeUrl(rawUrl) {
+function isBlockedIpv4(ip) {
+  const parts = ip.split(".").map((n) => Number(n));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT + Alibaba metadata
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud IMDS
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 192 && b === 0 && parts[2] === 0) return true; // 192.0.0.0/24
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmark
+  if (a >= 224) return true; // multicast / reserved
+  return false;
+}
+
+export function isBlockedIpAddress(addr) {
+  const clean = String(addr || "").toLowerCase().trim().replace(/^\[|\]$/gu, "").split("%")[0];
+  const ver = isIP(clean);
+  if (ver === 4) return isBlockedIpv4(clean);
+  if (ver === 6) {
+    if (clean === "::" || clean === "::1" || clean === "0:0:0:0:0:0:0:1" || clean === "0:0:0:0:0:0:0:0") return true;
+    // IPv4-mapped IPv6 ::ffff:a.b.c.d or ::ffff:xxxx:yyyy
+    if (clean.startsWith("::ffff:")) {
+      const rest = clean.slice(7);
+      if (isIP(rest) === 4) return isBlockedIpv4(rest);
+      const hexParts = rest.split(":");
+      if (hexParts.length === 2) {
+        const hi = parseInt(hexParts[0], 16);
+        const lo = parseInt(hexParts[1], 16);
+        if (Number.isInteger(hi) && Number.isInteger(lo)) {
+          return isBlockedIpv4(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
+        }
+      }
+      return true;
+    }
+    const firstHextet = parseInt(clean.split(":")[0] || "0", 16);
+    if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA (incl. fd00:ec2::254 AWS IMDSv2)
+    if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((firstHextet & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    if (clean.startsWith("0:") || clean.startsWith("::")) return true;
+    return false;
+  }
+  return true;
+}
+
+export async function validateProbeUrl(rawUrl, opts = {}) {
+  const allowLocal = opts.allowLocal ?? ALLOW_LOCAL_HTTP_402_PROBE;
+  const resolveDns = opts.resolveDns ?? true;
   let parsed;
   try {
-    parsed = new URL(rawUrl);
+    parsed = new URL(String(rawUrl));
   } catch {
-    throw new Error("Invalid targetUrl.");
+    throw new Error("INVALID_URL: targetUrl must be a valid URL.");
   }
   if (parsed.username || parsed.password) {
-    throw new Error("Credentials inside targetUrl are forbidden.");
+    throw new Error("SSRF_BLOCKED: Credentials inside targetUrl are forbidden.");
+  }
+  const rawHost = parsed.hostname.toLowerCase();
+  if (!rawHost || rawHost.endsWith(".")) {
+    throw new Error("SSRF_BLOCKED: Empty or trailing-dot hostnames are forbidden.");
+  }
+
+  // Exact local test opt-in (ONLY http(s)://127.0.0.1:<port> or localhost:<port> when explicitly enabled)
+  const isStrictIpv4Loopback = rawHost === "127.0.0.1" || rawHost === "localhost";
+  if (allowLocal && isStrictIpv4Loopback && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+    return parsed;
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new Error("SSRF_BLOCKED: Only public https:// targetUrl is allowed.");
+  }
+  if (parsed.port && parsed.port !== "443") {
+    throw new Error("SSRF_BLOCKED: Non-443 ports are forbidden.");
+  }
+  // Reject ALL IPv6 literals ([::1], [::ffff:...], etc.) and ALL raw IPv4 literals
+  if (rawHost.startsWith("[") || isIP(rawHost) !== 0) {
+    throw new Error(`SSRF_BLOCKED: Raw IP literal '${rawHost}' is forbidden.`);
+  }
+  if (
+    rawHost === "localhost" ||
+    rawHost.endsWith(".localhost") ||
+    rawHost.endsWith(".local") ||
+    rawHost.endsWith(".internal") ||
+    rawHost.endsWith(".invalid") ||
+    !rawHost.includes(".")
+  ) {
+    throw new Error(`SSRF_BLOCKED: Private, loopback, or internal host '${rawHost}' is blocked.`);
+  }
+
+  if (resolveDns) {
+    let records;
+    try {
+      records = await dnsLookup(rawHost, { all: true });
+    } catch (err) {
+      throw new Error(`SSRF_DNS_FAILED: Could not resolve '${rawHost}' (${err?.code || err?.message || "DNS_ERROR"}).`);
+    }
+    if (!Array.isArray(records) || records.length === 0) {
+      throw new Error(`SSRF_DNS_FAILED: No DNS records returned for '${rawHost}'.`);
+    }
+    for (const rec of records) {
+      if (isBlockedIpAddress(rec.address)) {
+        throw new Error(`SSRF_BLOCKED: Host '${rawHost}' resolved to blocked non-public IP address.`);
+      }
+    }
+  }
+  return parsed;
+}
+
+function validateConfiguredBaseUrl(baseUrl) {
+  let parsed;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error("INVALID_BASE_URL: IAE_API_BASE_URL must be a valid URL.");
   }
   const host = parsed.hostname.toLowerCase();
-  const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
-  const isPrivateIp =
-    /^10\./u.test(host) ||
-    /^192\.168\./u.test(host) ||
-    /^169\.254\./u.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./u.test(host) ||
-    host.endsWith(".internal") ||
-    host.endsWith(".local");
-
-  if (parsed.protocol === "https:") {
-    if (isPrivateIp || (isLoopback && !ALLOW_LOCAL_HTTP_402_PROBE)) {
-      throw new Error("SSRF guard blocked private or loopback targetUrl.");
-    }
-    return parsed;
+  const isLoopback = host === "127.0.0.1" || host === "localhost";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
+    throw new Error("INSECURE_API_BASE_URL: IAE_API_BASE_URL must use https:// (http:// is allowed only for 127.0.0.1/localhost).");
   }
-  if (parsed.protocol === "http:" && isLoopback && ALLOW_LOCAL_HTTP_402_PROBE) {
-    return parsed;
-  }
-  throw new Error("Only public HTTPS targetUrl is allowed for HTTP 402 probing.");
+  return baseUrl;
 }
 
 function parseAirightxLinkHeader(linkHeader) {
@@ -474,91 +487,206 @@ function parseAirightxLinkHeader(linkHeader) {
   const segments = linkHeader.split(",");
   for (const seg of segments) {
     const match = seg.match(/<([^>]+)>[^;]*;[^]*?rel\s*=\s*"?airightx-license"?/iu);
-    if (match) {
-      return match[1].trim();
-    }
+    if (match) return match[1].trim();
   }
   return null;
 }
 
-function computeCalibrationMetrics(samples, auditSummary) {
+function sanitizeOptionalHttpsUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.replace(/[\r\n\0]/gu, "").trim().slice(0, 256);
+  if (!trimmed) return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol === "https:" || (ALLOW_LOCAL_HTTP_402_PROBE && u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost"))) {
+      return u.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function computeCalibrationMetrics(samples, auditSummary, { allowTenantAuditFallback = false } = {}) {
   const validSamples = Array.isArray(samples) ? samples : [];
-  let realizedPassRate;
-  let meanStatedP;
-  let brierScore;
-  let brierSkill;
-  let medianActualToEstRatio;
-  let sampleCount;
-  let dataSource;
 
   if (validSamples.length > 0) {
-    sampleCount = validSamples.length;
-    dataSource = "VERIFIED_HISTORICAL_SAMPLES_PLUS_TENANT_AUDIT";
-    const passes = validSamples.filter((s) => s.succeeded).length;
-    realizedPassRate = passes / sampleCount;
-    meanStatedP = validSamples.reduce((acc, s) => acc + s.statedP, 0) / sampleCount;
-    brierScore = validSamples.reduce((acc, s) => acc + (s.statedP - (s.succeeded ? 1 : 0)) ** 2, 0) / sampleCount;
+    const sampleCount = validSamples.length;
+    const passes = validSamples.filter((s) => s.succeeded === true).length;
+    const realizedPassRate = passes / sampleCount;
+    const meanStatedP = validSamples.reduce((acc, s) => acc + s.statedP, 0) / sampleCount;
+    const brierScore = validSamples.reduce((acc, s) => acc + (s.statedP - (s.succeeded ? 1 : 0)) ** 2, 0) / sampleCount;
     const baseBrier = realizedPassRate * (1 - realizedPassRate);
-    brierSkill = baseBrier > 0 ? 1 - brierScore / baseBrier : 0;
+    const brierSkill = baseBrier > 0 ? 1 - brierScore / baseBrier : 0;
 
     const ratios = validSamples
       .filter((s) => typeof s.estTokens === "number" && s.estTokens > 0 && typeof s.actualTokens === "number" && s.actualTokens > 0)
       .map((s) => s.actualTokens / s.estTokens)
       .sort((a, b) => a - b);
-    medianActualToEstRatio = ratios.length > 0 ? ratios[Math.floor(ratios.length / 2)] : 1.0;
-  } else {
-    const evals = auditSummary.evaluationAllowCount + auditSummary.evaluationDenyCount;
-    sampleCount = Math.max(evals, auditSummary.totalEvents);
-    dataSource = "TENANT_AUDIT_LEDGER_ONLY";
-    realizedPassRate = evals > 0 ? auditSummary.evaluationAllowCount / evals : 0.8;
-    meanStatedP = realizedPassRate;
-    brierScore = 0.08;
-    brierSkill = 0.05;
-    medianActualToEstRatio = 1.0;
+    const medianActualToEstRatio = ratios.length > 0 ? ratios[Math.floor(ratios.length / 2)] : 1.0;
+
+    const overconfidenceGap = Number((meanStatedP - realizedPassRate).toFixed(4));
+    const disputePenalty = allowTenantAuditFallback ? Math.min((auditSummary?.disputeAcceptedCount || 0) * 12, 40) : 0;
+    const costPenalty = medianActualToEstRatio > 2 ? Math.min(Math.round((medianActualToEstRatio - 1) * 4), 25) : 0;
+    const calibrationPenalty = Math.min(Math.round(Math.abs(overconfidenceGap) * 100), 35);
+    const qualityScore = Math.max(0, Math.min(100, Math.round(realizedPassRate * 100 - calibrationPenalty - costPenalty - disputePenalty)));
+
+    return {
+      dataSource: "CALLER_SUPPLIED_UNVERIFIED_SAMPLES",
+      sampleCount,
+      realizedPassRate: Number(realizedPassRate.toFixed(4)),
+      meanStatedProbability: Number(meanStatedP.toFixed(4)),
+      overconfidenceGap,
+      calibrationDirection: overconfidenceGap > 0.02 ? "OVERCONFIDENT" : overconfidenceGap < -0.02 ? "UNDERCONFIDENT" : "WELL_CALIBRATED",
+      brierScore: Number(brierScore.toFixed(4)),
+      brierSkill: Number(brierSkill.toFixed(4)),
+      medianActualToEstimatedCostRatio: Number(medianActualToEstRatio.toFixed(2)),
+      qualityScore
+    };
   }
 
-  const overconfidenceGap = Number((meanStatedP - realizedPassRate).toFixed(4));
-  const absGap = Math.abs(overconfidenceGap);
-  const disputePenalty = Math.min(auditSummary.disputeAcceptedCount * 12, 40);
-  const costPenalty = medianActualToEstRatio > 2 ? Math.min(Math.round((medianActualToEstRatio - 1) * 4), 25) : 0;
-  const calibrationPenalty = Math.min(Math.round(absGap * 100), 35);
-  const qualityScore = Math.max(0, Math.min(100, Math.round(realizedPassRate * 100 - calibrationPenalty - costPenalty - disputePenalty)));
+  if (allowTenantAuditFallback && auditSummary?.fetched) {
+    const evals = auditSummary.evaluationAllowCount + auditSummary.evaluationDenyCount;
+    if (evals > 0) {
+      const realizedPassRate = auditSummary.evaluationAllowCount / evals;
+      const disputePenalty = Math.min(auditSummary.disputeAcceptedCount * 12, 40);
+      const qualityScore = Math.max(0, Math.min(100, Math.round(realizedPassRate * 100 - disputePenalty)));
+      return {
+        dataSource: "CALLER_TENANT_AUDIT_LEDGER",
+        sampleCount: evals,
+        realizedPassRate: Number(realizedPassRate.toFixed(4)),
+        meanStatedProbability: null,
+        overconfidenceGap: null,
+        calibrationDirection: "NO_STATED_PROBABILITY_LOGGED",
+        brierScore: null,
+        brierSkill: null,
+        medianActualToEstimatedCostRatio: null,
+        qualityScore
+      };
+    }
+  }
 
+  // Fail-closed: NEVER fabricate 80/100 or WELL_CALIBRATED when 0 observations exist!
   return {
-    dataSource,
-    sampleCount,
-    realizedPassRate: Number(realizedPassRate.toFixed(4)),
-    meanStatedProbability: Number(meanStatedP.toFixed(4)),
-    overconfidenceGap,
-    calibrationDirection: overconfidenceGap > 0.02 ? "OVERCONFIDENT" : overconfidenceGap < -0.02 ? "UNDERCONFIDENT" : "WELL_CALIBRATED",
-    brierScore: Number(brierScore.toFixed(4)),
-    brierSkill: Number(brierSkill.toFixed(4)),
-    medianActualToEstimatedCostRatio: Number(medianActualToEstRatio.toFixed(2)),
-    qualityScore
+    dataSource: "INSUFFICIENT_OBSERVED_HISTORY",
+    sampleCount: 0,
+    realizedPassRate: null,
+    meanStatedProbability: null,
+    overconfidenceGap: null,
+    calibrationDirection: "INSUFFICIENT_DATA",
+    brierScore: null,
+    brierSkill: null,
+    medianActualToEstimatedCostRatio: null,
+    qualityScore: null
   };
 }
 
-async function fetchTenantAuditSummary() {
-  if (!BEARER_TOKEN || !TENANT_ID) {
+async function readBoundedResponseText(response, maxBytes) {
+  const cl = Number(response.headers.get("content-length") || 0);
+  if (Number.isFinite(cl) && cl > maxBytes) {
+    await response.body?.cancel?.();
+    throw new Error(`HTTP_RESPONSE_TOO_LARGE: Exceeds ${maxBytes} bytes.`);
+  }
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error(`HTTP_RESPONSE_TOO_LARGE: Exceeds ${maxBytes} bytes.`);
+    }
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`HTTP_RESPONSE_TOO_LARGE: Exceeds ${maxBytes} bytes.`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
+}
+
+async function apiRequest(method, path, { authenticated = true, baseUrlOverride = null, body = undefined, idempotencyKey = undefined } = {}) {
+  const targetBase = baseUrlOverride || (authenticated ? RAW_PRIVATE_API_BASE_URL : (RAW_PRIVATE_API_BASE_URL || PUBLIC_BASE_URL));
+  if (!targetBase) {
+    throw new Error(
+      "PRIVATE_API_NOT_CONFIGURED: Authenticated /v1/* tenant routes require an active private IAE_API_BASE_URL, IAE_BEARER_TOKEN, and IAE_TENANT_ID. For the live zero-install public sandbox, connect to Remote MCP at https://airightx.com/mcp."
+    );
+  }
+  validateConfiguredBaseUrl(targetBase);
+
+  const headers = { accept: "application/json", "user-agent": `airightx-mcp-server/${SERVER_INFO.version}` };
+  if (authenticated) {
+    if (!BEARER_TOKEN || !TENANT_ID) {
+      throw new Error(
+        "MISSING_TENANT_CREDENTIALS: Set IAE_BEARER_TOKEN and IAE_TENANT_ID for private /v1/* routes, or use the public zero-auth remote MCP server at https://airightx.com/mcp."
+      );
+    }
+    headers.authorization = `Bearer ${BEARER_TOKEN}`;
+    headers["x-tenant-id"] = TENANT_ID;
+  }
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+  }
+  if (idempotencyKey) {
+    headers["idempotency-key"] = idempotencyKey;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${targetBase}${path}`, {
+      method,
+      redirect: "manual",
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal
+    });
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel?.();
+      throw new Error(`HTTP_REDIRECT_BLOCKED: Unexpected ${response.status} redirect from ${targetBase}${path}`);
+    }
+    const rawText = await readBoundedResponseText(response, MAX_HTTP_RESPONSE_BYTES);
+    let parsed;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      parsed = { rawText: rawText.slice(0, 512) };
+    }
     return {
-      fetched: false,
-      totalEvents: 0,
-      evaluationAllowCount: 0,
-      evaluationDenyCount: 0,
-      settlementCount: 0,
-      disputeAcceptedCount: 0
+      ok: response.ok,
+      status: response.status,
+      url: `${targetBase}${path}`,
+      rateLimitLimit: response.headers.get("ratelimit-limit"),
+      idempotentReplayed: response.headers.get("idempotent-replayed") === "true",
+      body: parsed
     };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchTenantAuditSummary() {
+  if (!RAW_PRIVATE_API_BASE_URL || !BEARER_TOKEN || !TENANT_ID) {
+    return { fetched: false, totalEvents: 0, evaluationAllowCount: 0, evaluationDenyCount: 0, settlementCount: 0, disputeAcceptedCount: 0 };
   }
   const res = await apiRequest("GET", "/v1/audit-events");
   if (!res.ok || !Array.isArray(res.body)) {
-    return {
-      fetched: false,
-      totalEvents: 0,
-      evaluationAllowCount: 0,
-      evaluationDenyCount: 0,
-      settlementCount: 0,
-      disputeAcceptedCount: 0
-    };
+    return { fetched: false, totalEvents: 0, evaluationAllowCount: 0, evaluationDenyCount: 0, settlementCount: 0, disputeAcceptedCount: 0 };
   }
   const events = res.body;
   let evaluationAllowCount = 0;
@@ -575,183 +703,139 @@ async function fetchTenantAuditSummary() {
     if (action.includes("SETTLEMENT_SIMULATE")) settlementCount += 1;
     if (action.includes("DISPUTE_DECIDE") && decision === "ACCEPT") disputeAcceptedCount += 1;
   }
-  return {
-    fetched: true,
-    totalEvents: events.length,
-    evaluationAllowCount,
-    evaluationDenyCount,
-    settlementCount,
-    disputeAcceptedCount
-  };
+  return { fetched: true, totalEvents: events.length, evaluationAllowCount, evaluationDenyCount, settlementCount, disputeAcceptedCount };
 }
 
-async function apiRequest(method, path, { authenticated = true, body = undefined, idempotencyKey = undefined } = {}) {
-  const headers = {
-    accept: "application/json"
-  };
-
-  if (authenticated) {
-    if (!BEARER_TOKEN || !TENANT_ID) {
-      throw new Error("Missing IAE_BEARER_TOKEN or IAE_TENANT_ID environment configuration for authenticated tenant route.");
-    }
-    headers.authorization = `Bearer ${BEARER_TOKEN}`;
-    headers["x-tenant-id"] = TENANT_ID;
-  }
-
-  if (body !== undefined) {
-    headers["content-type"] = "application/json";
-  }
-  if (idempotencyKey) {
-    if (typeof idempotencyKey !== "string" || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
-      throw new Error("idempotencyKey must be a string between 8 and 128 characters.");
-    }
-    headers["idempotency-key"] = idempotencyKey;
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const response = await fetch(`${BASE_URL}${path}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal
-    });
-    const rawText = await response.text();
-    let parsed;
-    try {
-      parsed = rawText ? JSON.parse(rawText) : null;
-    } catch {
-      parsed = { rawText: rawText.slice(0, 512) };
-    }
-    return {
-      ok: response.ok,
-      status: response.status,
-      rateLimitLimit: response.headers.get("ratelimit-limit"),
-      idempotentReplayed: response.headers.get("idempotent-replayed") === "true",
-      body: parsed
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function handleToolCall(name, args = {}) {
-  const safeArgs = args && typeof args === "object" ? args : {};
-
+async function handleToolCall(name, safeArgs) {
   switch (name) {
     case "iae_get_agent_card": {
-      const res = await apiRequest("GET", "/.well-known/agent.json", { authenticated: false });
+      const cardPath = RAW_PRIVATE_API_BASE_URL ? "/.well-known/agent.json" : "/.well-known/agent-card.json";
+      const res = await apiRequest("GET", cardPath, { authenticated: false });
       return {
         isError: !res.ok,
         data: {
-          authorityBoundary: AUTHORITY_BOUNDARY,
           httpStatus: res.status,
+          sourceUrl: res.url,
           rateLimitLimit: res.rateLimitLimit,
-          agentCard: res.body
+          ...wrapUntrustedData(res.body, `GET ${cardPath}`)
         }
       };
     }
 
     case "iae_probe_http_402_license": {
-      const parsedUrl = validateProbeUrl(safeArgs.targetUrl);
+      const parsedUrl = await validateProbeUrl(safeArgs.targetUrl);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      let resp;
       try {
-        // NEVER send bearer tokens or follow untrusted redirects when probing external origins!
-        const resp = await fetch(parsedUrl.href, {
+        resp = await fetch(parsedUrl.href, {
           method: "GET",
           redirect: "manual",
           headers: {
             accept: "application/json, text/plain",
-            "user-agent": "airightx-mcp-server/0.2.1"
+            "user-agent": `airightx-mcp-server/${SERVER_INFO.version}`
           },
           signal: controller.signal
         });
-        const linkHeader = resp.headers.get("link");
-        const licenseLinkUrl = parseAirightxLinkHeader(linkHeader);
-        const policyId = resp.headers.get("x-iae-policy-id");
-        const assetId = resp.headers.get("x-iae-asset-id");
-        const exchangeHost = resp.headers.get("x-iae-exchange") || "https://api.airightx.com";
+        const rawLink = resp.headers.get("link") || "";
+        const rawWwwAuth = (resp.headers.get("www-authenticate") || "").replace(/[\r\n\0]/gu, "").trim().slice(0, 512) || null;
+        const rawPolicyId = (resp.headers.get("x-iae-policy-id") || "").trim();
+        const rawAssetId = (resp.headers.get("x-iae-asset-id") || "").trim();
+        // Strictly validate UUIDs before returning or referencing (eliminates prompt injection!)
+        const policyId = UUID_RE.test(rawPolicyId) ? rawPolicyId : null;
+        const assetId = UUID_RE.test(rawAssetId) ? rawAssetId : null;
+        const licenseLinkUrl = sanitizeOptionalHttpsUrl(parseAirightxLinkHeader(rawLink));
+        const exchangeHost = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-exchange"));
+        const remoteMcp = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-mcp"));
+        const jwksEndpoint = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-jwks"));
+        const quoteEndpoint = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-quote-endpoint"));
+        const receiptEndpoint = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-receipt-endpoint"));
+
         const is402 = resp.status === 402;
+        const detected = Boolean(
+          is402 &&
+            (licenseLinkUrl || policyId || assetId || (rawWwwAuth && /^Airightx\b/iu.test(rawWwwAuth)))
+        );
+
+        let recommendedNextStep = "Resource did not return HTTP 402.";
+        if (is402) {
+          if (quoteEndpoint && receiptEndpoint) {
+            recommendedNextStep =
+              "HTTP 402 detected with live sandbox endpoints. Inspect untrustedAssetData.payload.quoteEndpoint -> receiptEndpoint or connect to https://airightx.com/mcp.";
+          } else if (RAW_PRIVATE_API_BASE_URL && assetId) {
+            recommendedNextStep =
+              "HTTP 402 detected. Call iae_get_license_bundle using the validated UUID in untrustedAssetData.payload.assetId.";
+          } else {
+            recommendedNextStep =
+              "HTTP 402 detected. Inspect untrustedAssetData.payload or call iae_get_agent_card() for live public endpoints.";
+          }
+        }
+
         return {
           isError: false,
           data: {
-            authorityBoundary: AUTHORITY_BOUNDARY,
             probedUrl: parsedUrl.href,
             httpStatus: resp.status,
             paymentOrLicenseRequired: is402,
-            airightxLicenseDetected: Boolean(is402 && (licenseLinkUrl || policyId || assetId)),
-            discoveredMetadata: {
-              exchange: exchangeHost,
-              licenseLinkUrl,
-              policyId,
-              assetId
-            },
-            recommendedNextStep:
-              is402 && assetId
-                ? `Call iae_get_license_bundle(assetId="${assetId}") to obtain pinned snapshotHash, then call iae_evaluate_license().`
-                : is402
-                  ? "HTTP 402 received; inspect discoveredMetadata.licenseLinkUrl or call iae_get_agent_card()."
-                  : "Resource did not return HTTP 402."
+            airightxLicenseDetected: detected,
+            recommendedNextStep,
+            ...wrapUntrustedData(
+              {
+                exchange: exchangeHost,
+                licenseLinkUrl,
+                wwwAuthenticate: rawWwwAuth,
+                remoteMcp,
+                jwksEndpoint,
+                quoteEndpoint,
+                receiptEndpoint,
+                policyId,
+                assetId
+              },
+              `HTTP 402 probe headers from ${parsedUrl.origin}`
+            )
           }
         };
       } finally {
         clearTimeout(timer);
+        try {
+          await resp?.body?.cancel?.();
+        } catch {
+          // ignore
+        }
       }
     }
 
     case "iae_list_assets": {
-      const limit = Number.isInteger(safeArgs.limit) ? Math.min(Math.max(safeArgs.limit, 1), 50) : 10;
+      const limit = safeArgs.limit ?? 10;
       const params = new URLSearchParams({ limit: String(limit) });
-      if (typeof safeArgs.cursor === "string" && safeArgs.cursor.length > 0) {
-        params.set("cursor", safeArgs.cursor);
-      }
+      if (safeArgs.cursor) params.set("cursor", safeArgs.cursor);
       const res = await apiRequest("GET", `/v1/assets/page?${params.toString()}`);
       return {
         isError: !res.ok,
-        data: {
-          httpStatus: res.status,
-          ...wrapUntrustedData(res.body, "GET /v1/assets/page")
-        }
+        data: { httpStatus: res.status, ...wrapUntrustedData(res.body, "GET /v1/assets/page") }
       };
     }
 
     case "iae_inspect_lineage": {
-      const assetId = assertUuid(safeArgs.assetId, "assetId");
       const params = new URLSearchParams();
-      if (safeArgs.versionId !== undefined) {
-        params.set("versionId", assertUuid(safeArgs.versionId, "versionId"));
-      }
-      if (Number.isInteger(safeArgs.depth)) {
-        params.set("depth", String(Math.min(Math.max(safeArgs.depth, 1), 8)));
-      }
+      if (safeArgs.versionId) params.set("versionId", safeArgs.versionId);
+      if (safeArgs.depth !== undefined) params.set("depth", String(safeArgs.depth));
       const query = params.toString() ? `?${params.toString()}` : "";
-      const res = await apiRequest("GET", `/v1/assets/${assetId}/ancestors${query}`);
+      const res = await apiRequest("GET", `/v1/assets/${safeArgs.assetId}/ancestors${query}`);
       return {
         isError: !res.ok,
-        data: {
-          httpStatus: res.status,
-          ...wrapUntrustedData(res.body, "GET /v1/assets/{assetId}/ancestors")
-        }
+        data: { httpStatus: res.status, ...wrapUntrustedData(res.body, "GET /v1/assets/{assetId}/ancestors") }
       };
     }
 
     case "iae_get_license_bundle": {
-      const assetId = assertUuid(safeArgs.assetId, "assetId");
       const params = new URLSearchParams();
-      if (safeArgs.versionId !== undefined) {
-        params.set("versionId", assertUuid(safeArgs.versionId, "versionId"));
-      }
+      if (safeArgs.versionId) params.set("versionId", safeArgs.versionId);
       const query = params.toString() ? `?${params.toString()}` : "";
-      const res = await apiRequest("GET", `/v1/assets/${assetId}/licenses${query}`);
+      const res = await apiRequest("GET", `/v1/assets/${safeArgs.assetId}/licenses${query}`);
       return {
         isError: !res.ok,
-        data: {
-          httpStatus: res.status,
-          authorityBoundary: AUTHORITY_BOUNDARY,
-          licenseBundle: res.body
-        }
+        data: { httpStatus: res.status, ...wrapUntrustedData(res.body, "GET /v1/assets/{assetId}/licenses") }
       };
     }
 
@@ -761,37 +845,36 @@ async function handleToolCall(name, args = {}) {
           isError: true,
           data: {
             code: "MCP_READ_ONLY_LOCKED",
-            message: "Mutation tool 'iae_evaluate_license' is blocked because IAE_MCP_READ_ONLY=true.",
+            message: "Mutation tool 'iae_evaluate_license' is blocked because IAE_MCP_READ_ONLY is enabled by default. Set IAE_MCP_READ_ONLY=false explicitly to allow writes.",
             authorityBoundary: AUTHORITY_BOUNDARY
           }
         };
       }
-      const policyId = assertUuid(safeArgs.policyId, "policyId");
-      if (typeof safeArgs.expectedPolicySnapshotHash !== "string" || !SHA256_RE.test(safeArgs.expectedPolicySnapshotHash)) {
+      if (!SHA256_RE.test(safeArgs.expectedPolicySnapshotHash)) {
         throw new Error("expectedPolicySnapshotHash must be an exact 64-character hex SHA-256 digest.");
+      }
+      const territory = safeArgs.territory.trim().toUpperCase();
+      if (!TERRITORY_RE.test(territory)) {
+        throw new Error("territory must be 2..8 uppercase ASCII letters.");
       }
       const idempotencyKey = safeArgs.idempotencyKey || `mcp-eval-${randomUUID()}`;
       const payload = {
         intendedUseType: safeArgs.intendedUseType,
-        purposeCode: typeof safeArgs.purposeCode === "string" ? safeArgs.purposeCode : "GENERAL",
-        commercialUse: typeof safeArgs.commercialUse === "boolean" ? safeArgs.commercialUse : true,
-        territory: String(safeArgs.territory || "").toUpperCase(),
-        callCount: String(Number.isInteger(safeArgs.callCount) ? safeArgs.callCount : 1),
-        ...(safeArgs.expectedPolicyVersionId ? { expectedPolicyVersionId: assertUuid(safeArgs.expectedPolicyVersionId, "expectedPolicyVersionId") } : {}),
+        purposeCode: safeArgs.purposeCode ?? "GENERAL",
+        commercialUse: safeArgs.commercialUse ?? true,
+        territory,
+        callCount: String(safeArgs.callCount ?? 1),
+        ...(safeArgs.expectedPolicyVersionId ? { expectedPolicyVersionId: safeArgs.expectedPolicyVersionId } : {}),
         expectedPolicySnapshotHash: safeArgs.expectedPolicySnapshotHash
       };
-      const res = await apiRequest("POST", `/v1/licenses/${policyId}/evaluate`, {
-        body: payload,
-        idempotencyKey
-      });
+      const res = await apiRequest("POST", `/v1/licenses/${safeArgs.policyId}/evaluate`, { body: payload, idempotencyKey });
       return {
         isError: !res.ok,
         data: {
           httpStatus: res.status,
           idempotencyKey,
           idempotentReplayed: res.idempotentReplayed,
-          authorityBoundary: AUTHORITY_BOUNDARY,
-          evaluation: res.body
+          ...wrapUntrustedData(res.body, "POST /v1/licenses/{policyId}/evaluate")
         }
       };
     }
@@ -802,89 +885,60 @@ async function handleToolCall(name, args = {}) {
           isError: true,
           data: {
             code: "MCP_READ_ONLY_LOCKED",
-            message: "Mutation tool 'iae_register_text_asset' is blocked because IAE_MCP_READ_ONLY=true.",
+            message: "Mutation tool 'iae_register_text_asset' is blocked because IAE_MCP_READ_ONLY is enabled by default. Set IAE_MCP_READ_ONLY=false explicitly to allow writes.",
             authorityBoundary: AUTHORITY_BOUNDARY
           }
         };
       }
-      const agentIdentityId = assertUuid(safeArgs.agentIdentityId, "agentIdentityId");
-      const legalPartyId = assertUuid(safeArgs.legalPartyId, "legalPartyId");
-      const beneficiaryId = assertUuid(safeArgs.beneficiaryId, "beneficiaryId");
-      if (typeof safeArgs.content !== "string" || safeArgs.content.length === 0) {
-        throw new Error("content must be a non-empty text/plain string.");
-      }
       const idempotencyKey = safeArgs.idempotencyKey || `mcp-asset-${randomUUID()}`;
       const payload = {
-        name: String(safeArgs.name || "").slice(0, 120),
+        name: safeArgs.name.trim(),
         assetType: safeArgs.assetType,
-        description: typeof safeArgs.description === "string" ? safeArgs.description.slice(0, 500) : "Registered via @airightx/mcp-server",
+        description: safeArgs.description ?? "Registered via @airightx/mcp-server",
         version: {
           content: safeArgs.content,
           mediaType: "text/plain",
-          contributors: [
-            {
-              subjectType: "AGENT_IDENTITY",
-              subjectId: agentIdentityId,
-              contributionRole: "GENERATED_DRAFT"
-            }
-          ],
-          rightsHolders: [{ legalPartyId, claimBasis: "mcp-prototype-declaration" }],
-          beneficiaries: [{ beneficiaryId, allocationBps: 10_000 }]
+          contributors: [{ subjectType: "AGENT_IDENTITY", subjectId: safeArgs.agentIdentityId, contributionRole: "GENERATED_DRAFT" }],
+          rightsHolders: [{ legalPartyId: safeArgs.legalPartyId, claimBasis: "UNVERIFIED_DECLARATION" }],
+          beneficiaries: [{ beneficiaryId: safeArgs.beneficiaryId, allocationBps: 10_000 }]
         }
       };
-      const res = await apiRequest("POST", "/v1/assets", {
-        body: payload,
-        idempotencyKey
-      });
+      const res = await apiRequest("POST", "/v1/assets", { body: payload, idempotencyKey });
       return {
         isError: !res.ok,
         data: {
           httpStatus: res.status,
           idempotencyKey,
           idempotentReplayed: res.idempotentReplayed,
-          authorityBoundary: AUTHORITY_BOUNDARY,
-          registration: res.body
+          ...wrapUntrustedData(res.body, "POST /v1/assets")
         }
       };
     }
 
     case "iae_preview_attribution_and_statement": {
-      const resourceId = assertUuid(safeArgs.resourceId, "resourceId");
       const path =
         safeArgs.resourceType === "attribution_run"
-          ? `/v1/attribution-runs/${resourceId}`
-          : safeArgs.resourceType === "settlement"
-            ? `/v1/settlements/${resourceId}`
-            : null;
-      if (!path) {
-        throw new Error("resourceType must be 'attribution_run' or 'settlement'.");
-      }
+          ? `/v1/attribution-runs/${safeArgs.resourceId}`
+          : `/v1/settlements/${safeArgs.resourceId}`;
       const res = await apiRequest("GET", path);
       return {
         isError: !res.ok,
-        data: {
-          httpStatus: res.status,
-          authorityBoundary: AUTHORITY_BOUNDARY,
-          statement: res.body
-        }
+        data: { httpStatus: res.status, ...wrapUntrustedData(res.body, `GET ${path}`) }
       };
     }
 
     case "iae_get_my_calibration_card": {
       const auditSummary = await fetchTenantAuditSummary();
-      const metrics = computeCalibrationMetrics(safeArgs.historicalSamples, auditSummary);
-      const statedP = typeof safeArgs.statedSuccessProbability === "number" ? safeArgs.statedSuccessProbability : metrics.meanStatedProbability;
-      const adjustedPriorP = Number(Math.max(0.05, Math.min(0.99, metrics.realizedPassRate - Math.max(0, metrics.overconfidenceGap))).toFixed(4));
-      const estCalls = Number.isInteger(safeArgs.estimatedCalls) ? safeArgs.estimatedCalls : null;
-      const budgetSafeCalls = estCalls ? Math.ceil(estCalls * Math.max(1, metrics.medianActualToEstimatedCostRatio)) : null;
-
-      const selfKnowledgePromptCard = [
-        `Historical self-knowledge summary (MarketBench arXiv:2604.23897 Appendix A):`,
-        `- Across ${metrics.sampleCount} observed records, realized success/pass rate was ${(metrics.realizedPassRate * 100).toFixed(1)}%.`,
-        `- Mean stated probability was ${(metrics.meanStatedProbability * 100).toFixed(1)}% (${metrics.calibrationDirection}, gap ${(metrics.overconfidenceGap * 100).toFixed(1)} percentage points).`,
-        `- Actual token/call usage was typically ${metrics.medianActualToEstimatedCostRatio}x your initial estimate.`,
-        `- Hard-prior guidance: anchor your bid/quote probability near ${(adjustedPriorP * 100).toFixed(1)}% unless task-specific evidence proves lower risk.`
-      ].join("\n");
+      const metrics = computeCalibrationMetrics(safeArgs.historicalSamples, auditSummary, { allowTenantAuditFallback: true });
+      const estCalls = safeArgs.estimatedCalls ?? null;
+      const adjustedPriorP =
+        metrics.realizedPassRate !== null
+          ? Number(Math.max(0.05, Math.min(0.99, metrics.realizedPassRate - Math.max(0, metrics.overconfidenceGap || 0))).toFixed(4))
+          : null;
+      const budgetSafeCalls =
+        estCalls && metrics.medianActualToEstimatedCostRatio !== null
+          ? Math.ceil(estCalls * Math.max(1, metrics.medianActualToEstimatedCostRatio))
+          : null;
 
       return {
         isError: false,
@@ -895,26 +949,44 @@ async function handleToolCall(name, args = {}) {
           auditSummary,
           metrics,
           currentForecastAdjustment: {
-            inputStatedSuccessProbability: statedP,
+            inputStatedSuccessProbability: safeArgs.statedSuccessProbability ?? metrics.meanStatedProbability,
             recommendedCalibratedProbability: adjustedPriorP,
             inputEstimatedCalls: estCalls,
             recommendedBudgetSafeCalls: budgetSafeCalls
-          },
-          selfKnowledgePromptCard
+          }
         }
       };
     }
 
     case "iae_get_agent_reputation": {
-      const targetAgentId = String(safeArgs.targetAgentId || "").trim();
-      if (!targetAgentId) throw new Error("targetAgentId is required.");
-      const auditSummary = await fetchTenantAuditSummary();
-      const metrics = computeCalibrationMetrics(safeArgs.historicalSamples, auditSummary);
-      const claimedP = typeof safeArgs.claimedSlaProbability === "number" ? safeArgs.claimedSlaProbability : 0.9;
-      // MarketBench Section 5.1 overconfidence-scaled failure penalty multiplier: (0.5 + p_i)
+      const targetAgentId = safeArgs.targetAgentId.trim();
+      // NEVER substitute caller's own tenant audit summary for a counterparty targetAgentId!
+      const metrics = computeCalibrationMetrics(safeArgs.historicalSamples, null, { allowTenantAuditFallback: false });
+      const claimedP = safeArgs.claimedSlaProbability ?? 0.9;
       const marketBenchPenaltyMultiplier = Number((0.5 + claimedP).toFixed(3));
+
+      if (metrics.qualityScore === null) {
+        return {
+          isError: false,
+          data: {
+            authorityBoundary: AUTHORITY_BOUNDARY,
+            scoringFramework: "MARKETBENCH_SCORING_AUCTION_QUALITY_V1",
+            targetAgentId,
+            qualityScore: null,
+            reputationTier: "UNSCORED_INSUFFICIENT_DATA",
+            calibrationMetrics: metrics,
+            calibratedEscrowGuidance: {
+              claimedSlaProbability: claimedP,
+              marketBenchPenaltyMultiplier,
+              recommendedEscrowReservePct: Math.max(0, Math.min(50, Math.round(25 * marketBenchPenaltyMultiplier))),
+              rationale: "No verified counterparty observations supplied; defaulting to conservative maximum escrow guidance."
+            }
+          }
+        };
+      }
+
       const baseEscrowPct = metrics.qualityScore >= 85 ? 5 : metrics.qualityScore >= 70 ? 12 : 25;
-      const recommendedEscrowReservePct = Math.min(50, Math.round(baseEscrowPct * marketBenchPenaltyMultiplier));
+      const recommendedEscrowReservePct = Math.max(0, Math.min(50, Math.round(baseEscrowPct * marketBenchPenaltyMultiplier)));
       const tier =
         metrics.qualityScore >= 85
           ? "TIER_A_CALIBRATED"
@@ -931,30 +1003,19 @@ async function handleToolCall(name, args = {}) {
           qualityScore: metrics.qualityScore,
           reputationTier: tier,
           calibrationMetrics: metrics,
-          disputeHistory: {
-            acceptedDisputesAgainstTenant: auditSummary.disputeAcceptedCount,
-            verifiedSettlements: auditSummary.settlementCount
-          },
           calibratedEscrowGuidance: {
             claimedSlaProbability: claimedP,
             marketBenchPenaltyMultiplier,
             recommendedEscrowReservePct,
             rationale:
-              "Higher claimed SLA/success probabilities increase failure penalty weight (0.5 + p_i) to deter overconfident bidding (arXiv:2604.23897)."
+              "Heuristic inspired by MarketBench Section 5.1 overconfidence failure penalty (0.5 + p_i). Computed strictly from supplied samples (non-financial operational metric)."
           }
         }
       };
     }
 
     default:
-      return {
-        isError: true,
-        data: {
-          code: "UNKNOWN_OR_RESTRICTED_TOOL",
-          message: `Tool '${name}' is not exposed by @airightx/mcp-server. Human approval and payout tools are intentionally unavailable to autonomous agents.`,
-          authorityBoundary: AUTHORITY_BOUNDARY
-        }
-      };
+      return null;
   }
 }
 
@@ -962,118 +1023,170 @@ function sendJsonRpc(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
-async function processMessage(msg) {
-  if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
-    return;
+async function processSingleMessage(msg) {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" } };
   }
 
-  const hasId = Object.prototype.hasOwnProperty.call(msg, "id");
+  const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined;
+  if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+    return hasId
+      ? { jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" } }
+      : { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" } };
+  }
 
   if (msg.method === "notifications/initialized" || msg.method === "notifications/cancelled") {
-    return;
+    return null;
   }
 
   if (msg.method === "ping") {
-    if (hasId) sendJsonRpc({ jsonrpc: "2.0", id: msg.id, result: {} });
-    return;
+    return hasId ? { jsonrpc: "2.0", id: msg.id, result: {} } : null;
   }
 
   if (msg.method === "initialize") {
-    const requestedVersion = msg.params?.protocolVersion || SUPPORTED_PROTOCOL_VERSION;
-    if (hasId) {
-      sendJsonRpc({
-        jsonrpc: "2.0",
-        id: msg.id,
-        result: {
-          protocolVersion: requestedVersion,
-          capabilities: {
-            tools: { listChanged: false }
-          },
-          serverInfo: SERVER_INFO
-        }
-      });
-    }
-    return;
+    if (!hasId) return null;
+    const requestedVersion = typeof msg.params?.protocolVersion === "string" ? msg.params.protocolVersion : "2025-03-26";
+    const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion) ? requestedVersion : "2025-03-26";
+    return {
+      jsonrpc: "2.0",
+      id: msg.id,
+      result: {
+        protocolVersion,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO
+      }
+    };
   }
 
   if (msg.method === "tools/list") {
-    if (hasId) {
-      sendJsonRpc({
-        jsonrpc: "2.0",
-        id: msg.id,
-        result: { tools: TOOLS }
-      });
-    }
-    return;
+    return hasId ? { jsonrpc: "2.0", id: msg.id, result: { tools: TOOLS } } : null;
+  }
+
+  if (msg.method === "resources/list") {
+    return hasId ? { jsonrpc: "2.0", id: msg.id, result: { resources: [] } } : null;
+  }
+
+  if (msg.method === "prompts/list") {
+    return hasId ? { jsonrpc: "2.0", id: msg.id, result: { prompts: [] } } : null;
   }
 
   if (msg.method === "tools/call") {
     const toolName = msg.params?.name;
-    const toolArgs = msg.params?.arguments;
+    const toolArgs = msg.params?.arguments ?? {};
+    if (typeof toolName !== "string") {
+      return hasId
+        ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Missing params.name", data: { availableTools: TOOLS.map((t) => t.name) } } }
+        : null;
+    }
+    const toolDef = TOOL_MAP.get(toolName);
+    if (!toolDef) {
+      return hasId
+        ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown or restricted tool '${toolName}'`, data: { availableTools: TOOLS.map((t) => t.name) } } }
+        : null;
+    }
+    const validation = validateToolArgs(toolDef.inputSchema, toolArgs);
+    if (!validation.ok) {
+      return hasId
+        ? {
+            jsonrpc: "2.0",
+            id: msg.id,
+            error: {
+              code: -32602,
+              message: `Invalid params for '${toolName}' at ${validation.field}: expected ${validation.expected}, got ${validation.received}`,
+              data: validation
+            }
+          }
+        : null;
+    }
+
     try {
       const outcome = await handleToolCall(toolName, toolArgs);
+      if (!hasId) return null;
       const safeJson = redactSecrets(JSON.stringify(outcome.data, null, 2));
-      if (hasId) {
-        sendJsonRpc({
-          jsonrpc: "2.0",
-          id: msg.id,
-          result: {
-            isError: Boolean(outcome.isError),
-            content: [{ type: "text", text: safeJson }]
-          }
-        });
-      }
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          isError: Boolean(outcome.isError),
+          content: [{ type: "text", text: safeJson }],
+          structuredContent: JSON.parse(safeJson)
+        }
+      };
     } catch (error) {
-      const safeMsg = redactSecrets(error instanceof Error ? error.message : String(error));
-      if (hasId) {
-        sendJsonRpc({
-          jsonrpc: "2.0",
-          id: msg.id,
-          result: {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({
-                  code: "MCP_TOOL_EXECUTION_ERROR",
-                  message: safeMsg,
-                  authorityBoundary: AUTHORITY_BOUNDARY
-                })
-              }
-            ]
-          }
-        });
-      }
+      if (!hasId) return null;
+      const causeCode = error?.cause?.code ? ` (${error.cause.code})` : "";
+      const safeMsg = redactSecrets(`${error instanceof Error ? error.message : String(error)}${causeCode}`);
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                code: "MCP_TOOL_EXECUTION_ERROR",
+                message: safeMsg,
+                recoveryHint: "For live zero-install public sandbox access without private tenant credentials, connect to Remote MCP at https://airightx.com/mcp.",
+                authorityBoundary: AUTHORITY_BOUNDARY
+              })
+            }
+          ]
+        }
+      };
     }
-    return;
   }
 
-  if (hasId) {
-    sendJsonRpc({
-      jsonrpc: "2.0",
-      id: msg.id,
-      error: {
-        code: -32601,
-        message: `Method not found: ${msg.method}`
-      }
-    });
-  }
+  return hasId
+    ? { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } }
+    : null;
 }
 
-const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-rl.on("line", (line) => {
-  const trimmed = line.trim();
-  if (!trimmed) return;
-  let parsed;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    sendJsonRpc({
-      jsonrpc: "2.0",
-      id: null,
-      error: { code: -32700, message: "Parse error" }
-    });
+async function processPayload(parsed) {
+  if (Array.isArray(parsed)) {
+    if (parsed.length === 0 || parsed.length > 20) {
+      sendJsonRpc({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batch must contain 1..20 requests" } });
+      return;
+    }
+    const responses = [];
+    for (const item of parsed) {
+      const res = await processSingleMessage(item);
+      if (res !== null) responses.push(res);
+    }
+    if (responses.length > 0) sendJsonRpc(responses);
     return;
   }
-  void processMessage(parsed);
-});
+  const single = await processSingleMessage(parsed);
+  if (single !== null) sendJsonRpc(single);
+}
+
+// Only attach stdio loop when executed as main CLI (allows clean unit-test imports!)
+const isMain = Boolean(process.argv[1]) && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+if (isMain) {
+  let inFlightCount = 0;
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on("line", (line) => {
+    if (Buffer.byteLength(line, "utf8") > MAX_STDIN_LINE_BYTES) {
+      sendJsonRpc({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request line exceeds 256 KiB limit" } });
+      return;
+    }
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      sendJsonRpc({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      return;
+    }
+    if (inFlightCount >= MAX_CONCURRENT_RPC) {
+      const id = parsed && !Array.isArray(parsed) && "id" in parsed ? parsed.id : null;
+      sendJsonRpc({ jsonrpc: "2.0", id, error: { code: -32000, message: "Server busy: too many concurrent in-flight requests" } });
+      return;
+    }
+    inFlightCount += 1;
+    void processPayload(parsed).finally(() => {
+      inFlightCount = Math.max(0, inFlightCount - 1);
+    });
+  });
+}

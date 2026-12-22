@@ -1,6 +1,5 @@
-# AI Right Exchange (airightx.com) — Agent-Friendly robots.txt
-# Explicitly permits AI search & agent crawlers on public discovery, docs, and catalog pages
-# while disallowing private tenant workspaces and internal operational endpoints.
+# AI Right Exchange (https://airightx.com) — Agent-Friendly robots.txt
+# Explicitly permits AI search & agent crawlers on public discovery, docs, and sandbox pages.
 
 User-agent: GPTBot
 Allow: /
@@ -9,11 +8,8 @@ Allow: /llms-full.txt
 Allow: /.well-known/agent.json
 Allow: /.well-known/agent-card.json
 Allow: /.well-known/mcp.json
-Allow: /.well-known/ai-plugin.json
+Allow: /.well-known/jwks.json
 Allow: /openapi.json
-Disallow: /organization/
-Disallow: /ops/
-Disallow: /readyz
 
 User-agent: OAI-SearchBot
 Allow: /
@@ -22,11 +18,8 @@ Allow: /llms-full.txt
 Allow: /.well-known/agent.json
 Allow: /.well-known/agent-card.json
 Allow: /.well-known/mcp.json
-Allow: /.well-known/ai-plugin.json
+Allow: /.well-known/jwks.json
 Allow: /openapi.json
-Disallow: /organization/
-Disallow: /ops/
-Disallow: /readyz
 
 User-agent: ClaudeBot
 Allow: /
@@ -35,11 +28,8 @@ Allow: /llms-full.txt
 Allow: /.well-known/agent.json
 Allow: /.well-known/agent-card.json
 Allow: /.well-known/mcp.json
-Allow: /.well-known/ai-plugin.json
+Allow: /.well-known/jwks.json
 Allow: /openapi.json
-Disallow: /organization/
-Disallow: /ops/
-Disallow: /readyz
 
 User-agent: Google-Extended
 Allow: /
@@ -48,11 +38,8 @@ Allow: /llms-full.txt
 Allow: /.well-known/agent.json
 Allow: /.well-known/agent-card.json
 Allow: /.well-known/mcp.json
-Allow: /.well-known/ai-plugin.json
+Allow: /.well-known/jwks.json
 Allow: /openapi.json
-Disallow: /organization/
-Disallow: /ops/
-Disallow: /readyz
 
 User-agent: PerplexityBot
 Allow: /
@@ -61,16 +48,10 @@ Allow: /llms-full.txt
 Allow: /.well-known/agent.json
 Allow: /.well-known/agent-card.json
 Allow: /.well-known/mcp.json
-Allow: /.well-known/ai-plugin.json
+Allow: /.well-known/jwks.json
 Allow: /openapi.json
-Disallow: /organization/
-Disallow: /ops/
-Disallow: /readyz
 
 User-agent: *
 Allow: /
-Disallow: /organization/
-Disallow: /ops/
-Disallow: /readyz
 
 Sitemap: https://airightx.com/sitemap.xml

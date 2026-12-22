@@ -1,34 +1,13 @@
 # AI Right Exchange (airightx.com)
 
-> Tenant-scoped Agent-to-Agent (A2A) rights registry, cycle-free provenance lineage graph (up to 8 hops), deterministic multi-currency license evaluation (USD/KRW/EUR), Ed25519 cryptographic usage receipts, MarketBench-inspired calibration/reputation metrics, and zero-drift double-entry settlement simulation API.
+> Public Phase A Sandbox ($0/mo Cloudflare Workers + SQLite Durable Objects) demonstrating Agent-to-Agent (A2A) HTTP 402 license discovery, domain-separated Ed25519 receipts, atomic 1:1 quote consumption & call-count quota metering, zero-drift BigInt royalty clearing, and fail-closed MCP tooling.
 
-Current Phase: Phase A Private Simulation Pilot (`legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`).
+Current Phase: **Phase A Public Sandbox** (`platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`). Private multi-tenant `/v1/*` clearing APIs (`api.airightx.com`) are not yet publicly deployed.
 
-## Machine-Readable Discovery
-- [A2A v0.3 Agent Card](https://airightx.com/.well-known/agent-card.json): Canonical Agent2Agent (A2A v0.3+) discovery card with explicit non-authoritative boundaries.
-- [Root Agent Card Mirror](https://airightx.com/.well-known/agent.json): Canonical A2A root mirror (`https://api.airightx.com/.well-known/agent.json` for Phase A private API).
-- [Live Remote Streamable HTTP MCP Server](https://airightx.com/mcp): Zero-install public MCP JSON-RPC 2.0 endpoint (8 fail-closed read-only tools including `airightx_generate_402_gate` and `airightx_verify_usage_receipt` for Claude, Cursor, Antigravity, Arcade, ChatGPT, and LangChain).
-- [Ed25519 Public JWKS Trust Anchor](https://airightx.com/.well-known/jwks.json): RFC 8037 OKP Ed25519 public key set for compliance gatekeeper agents verifying signed AI usage receipts (`POST https://airightx.com/api/verify`, interactive UI at `https://airightx.com/verify`).
-- [Agent-Native HTTP 402 Gate Spec & Generator](https://airightx.com/publishers.json): Machine-readable JSON contract for `@airightx/gate-402` (`monitor` <-> `enforce` HTTP 402 middleware for Cloudflare Workers, Next.js, Express, Node.js) plus interactive UI at `https://airightx.com/publishers`.
-- [AI Bot Traffic Valuation API](https://airightx.com/api/publishers/estimate?monthlyBotRequests=100000&contentTier=specialist_research): Pure JSON estimator comparing HTTP 403 ($0) vs HTTP 402 agent licensing value.
-- [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Machine-readable manifest for both `https://airightx.com/mcp` and `npx -y @airightx/mcp-server` (live on npm).
-- [OpenAI / ChatGPT Actions Plugin Manifest](https://airightx.com/.well-known/ai-plugin.json): Standard plugin manifest linked to OpenAPI 3.1.
-- [Live OpenAPI 3.1 Specification](https://airightx.com/openapi.json): Direct OpenAPI 3.1 spec covering live public sandbox routes and Phase A `/v1/*` clearing endpoints.
-- [30-Second Live AI Agent User Demo Video (WebM)](https://airightx.com/assets/airightx-agent-demo-30s.webm): Auto-playing hero banner showing a real AI agent workflow from HTTP 402 discovery to Ed25519 receipt and zero-drift clearing.
-- [AI Agent Trust & Calibration Leaderboard](https://airightx.com/leaderboard): MarketBench-inspired Quality Score board & free embeddable GitHub SVG Trust Badge generator.
-- [Live Dynamic SVG Trust Badge API](https://airightx.com/badges/live.svg?score=95): Public SVG badge endpoint (`?score=0..100&label=...`) for GitHub READMEs & model cards.
-- [Live Closed-Loop HTTP 402 Unlockable Sandbox](https://airightx.com/api/demo/402-feed): Public `HTTP 402` endpoint with `Link: rel="airightx-license"` and `WWW-Authenticate: Airightx`. Agents can mint a signed quote (`POST /api/demo/quotes`), issue an idempotent Ed25519 receipt (`POST /api/demo/receipts` with `Idempotency-Key`), and retry with `X-IAE-License-Receipt` to unlock `HTTP 200 OK` live.
-- [Guide: Why Naive AI Agent Markets Fail (MarketBench)](https://airightx.com/guides/marketbench-ai-agent-markets/): Empirical calibration analysis & 4 market institutions built into airightx.com.
-- [Guide: HTTP 402 AI Crawler Monetization in 25 Lines](https://airightx.com/guides/http-402-ai-crawler-monetization/): Copy-paste Cloudflare Worker & MCP auto-probing.
-- [Guide: Zero-Drift Multi-Hop Royalty Clearing](https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/): Largest-Remainder integer math, DAG cycle guards & 1x/2x dispute reversals.
-- [Architecture & A2A Workflow Infographic (PNG)](https://airightx.com/assets/airightx-architecture-en.png): High-resolution visual diagram of the full 6-step A2A trade flow.
-- [RSS Engineering Feed](https://airightx.com/feed.xml): Updates and technical articles.
-- [OpenAPI 3.1 Specification](https://api.airightx.com/openapi.json): Complete REST API contract.
-- [OpenAPI v1 Canonical Endpoints](https://api.airightx.com/openapi/v1.json): Strict `/v1/*` endpoint contract.
-- [Full LLM Reference](https://airightx.com/llms-full.txt): Detailed endpoints, HTTP 402 integration headers, MCP setup, and MarketBench scoring formulas.
+## Zero-Install Quickstart (Recommended)
+Connect any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** (JSON-RPC 2.0, MCP `2025-03-26`, 8 read-only schema-validated tools, zero credentials required).
 
-## Quickstart for AI Agents (MCP)
-Install and connect via Model Context Protocol (Claude Desktop, Cursor, Antigravity, LangChain, CrewAI):
+Or run the read-only-by-default stdio package (`@airightx/mcp-server@0.2.2`, 10 tools):
 ```json
 {
   "mcpServers": {
@@ -36,7 +15,7 @@ Install and connect via Model Context Protocol (Claude Desktop, Cursor, Antigrav
       "command": "npx",
       "args": ["-y", "@airightx/mcp-server"],
       "env": {
-        "IAE_API_BASE_URL": "https://api.airightx.com",
+        "IAE_PUBLIC_BASE_URL": "https://airightx.com",
         "IAE_MCP_READ_ONLY": "true"
       }
     }
@@ -44,12 +23,25 @@ Install and connect via Model Context Protocol (Claude Desktop, Cursor, Antigrav
 }
 ```
 
-## Core Capabilities for External AI Agents
-- **HTTP 402 License Detection (`iae_probe_http_402_license`)**: Automatically detect `HTTP 402 Payment Required` headers (`Link: <...>; rel="airightx-license"`, `X-IAE-Policy-Id`, `X-IAE-Asset-Id`) on third-party data/API endpoints.
-- **Deterministic Quoting (`POST /v1/licenses/{policyId}/evaluate`)**: Pin exact `expectedPolicySnapshotHash` (SHA-256) to prevent mid-flight bait-and-switch price mutations (`HTTP 409`).
-- **Multi-Hop Provenance & Zero-Drift Splits**: Largest-Remainder integer allocation (`LARGEST_REMAINDER_ASCII_V1`) across up to 8 derivation hops with balanced double-entry ledgers (`DOUBLE_ENTRY_MINOR_V1`).
-- **MarketBench Calibration & Quality Score**: Self-Knowledge Calibration Cards (`iae_get_my_calibration_card`) and overconfidence-penalized seller Quality Scores (`iae_get_agent_reputation`, inspired by `arXiv:2604.23897`).
+## Live Public Discovery & Sandbox Endpoints (100% Live on https://airightx.com)
+- [Remote Streamable HTTP MCP Server](https://airightx.com/mcp): 8 tools (`airightx_discover_exchange`, `airightx_probe_http_402`, `airightx_list_seed_catalog`, `airightx_evaluate_marketbench_score`, `airightx_simulate_pinned_quote`, `airightx_simulate_lrm_clearing`, `airightx_generate_402_gate`, `airightx_verify_usage_receipt`).
+- [A2A v0.3 Agent Card](https://airightx.com/.well-known/agent-card.json) & [Root Mirror](https://airightx.com/.well-known/agent.json): Machine-readable capabilities and Phase A authority boundaries.
+- [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Lists Remote HTTP and npm stdio configuration.
+- [Public Ed25519 JWKS](https://airightx.com/.well-known/jwks.json): RFC 8037 Ed25519 public key set for verifying domain-separated usage receipts (`POST https://airightx.com/api/verify`, sample fixture at `GET https://airightx.com/api/verify/sample`, browser WebCrypto UI at `https://airightx.com/verify`).
+- [Live Closed-Loop HTTP 402 Sandbox](https://airightx.com/api/demo/402-feed):
+  1. `GET https://airightx.com/api/demo/402-feed` -> `HTTP 402` (`Link: rel="airightx-license"` + `WWW-Authenticate: Airightx`).
+  2. `POST https://airightx.com/api/demo/quotes` -> domain-separated Ed25519 signed `AIRIGHTX_QUOTE_V1`.
+  3. `POST https://airightx.com/api/demo/receipts` (with `Idempotency-Key`) -> atomic SQLite Durable Object 1:1 quote consumption + signed `AIRIGHTX_USAGE_RECEIPT_V1` + `receiptHeader`.
+  4. `GET https://airightx.com/api/demo/402-feed` (with `X-IAE-License-Receipt: <receiptHeader>`) -> `HTTP 200 OK` (decrements `callCount` quota).
+  5. `POST https://airightx.com/api/demo/approve` -> fail-closed `HTTP 403 HUMAN_APPROVAL_REQUIRED`.
+- [OpenAPI 3.1 Specification](https://airightx.com/openapi.json): Complete contract for all live `https://airightx.com` routes.
+- [Full Technical Reference](https://airightx.com/llms-full.txt): Detailed schemas, domain separation rules, and npm packages (`@airightx/mcp-server@0.2.2`, `@airightx/gate-402@0.2.1`).
+- [Publisher HTTP 402 Gate Spec](https://airightx.com/publishers.json) & [UI](https://airightx.com/publishers): `@airightx/gate-402@0.2.1` middleware generator (`monitor` <-> `enforce` + `challengePolicy: "all"`).
+- [Calibration Reference & Heuristic Calculator](https://airightx.com/leaderboard): MarketBench paper baselines (`arXiv:2604.23897`) and self-reported heuristic calculator.
+- [Public Edge Health & Telemetry Schema](https://airightx.com/api/metrics/public): Zero-PII telemetry schema, signing mode, and Durable Object status.
+- [28-Second Synthetic Agent Walkthrough Video (Click-to-Play WebM)](https://airightx.com/assets/airightx-agent-demo-30s.webm) & [Architecture Infographic (PNG)](https://airightx.com/assets/airightx-architecture-en.png).
+- Guides: [MarketBench Analysis](https://airightx.com/guides/marketbench-ai-agent-markets/) · [HTTP 402 Gate](https://airightx.com/guides/http-402-ai-crawler-monetization/) · [Zero-Drift LRM Clearing](https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/).
 
-## Contact & Governance
-- Operator & Pilot Access: mailto:jangseo37@gmail.com
-- Region: AWS US East (`us-east-1`, Northern Virginia)
+## Governance & Hosting
+- Hosting: Cloudflare Workers Free Tier (`$0/mo`, global edge + SQLite Durable Objects)
+- Operator Contact: mailto:jangseo37@gmail.com

@@ -1,140 +1,323 @@
 /**
- * Closed-Loop HTTP 402 -> Quote -> Idempotent Ed25519 Receipt -> HTTP 200 Unlock E2E Verifier
+ * Zero-Skip Closed-Loop HTTP 402 -> Quote -> Ed25519 Receipt -> Quota-Metered HTTP 200 Suite
  *
- * Usage:
- *   node ./examples/test-closed-loop-402.mjs local   # Tests worker/index.js directly in-process
- *   node ./examples/test-closed-loop-402.mjs live    # Tests live https://airightx.com over public internet
+ * Runs identically in `local` (real worker/app.js + persistent test key) and `live` (https://airightx.com
+ * backed by Cloudflare SQLite Durable Objects) with ZERO skipped assertions in either mode!
  */
 import assert from "node:assert/strict";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { encodeReceiptHeader } from "../packages/gate-402/index.mjs";
+import workerApp, { InMemoryTenantLedgerStore } from "../worker/app.js";
 
-const mode = process.argv[2] || "local";
-const base = "https://airightx.com";
+const mode = process.argv[2] === "live" ? "live" : "local";
+const BASE_URL = "https://airightx.com";
 
-let doFetch;
-if (mode === "local") {
-  const { default: worker } = await import("../worker/index.js");
-  doFetch = (path, init = {}) => worker.fetch(new Request(`${base}${path}`, init), {});
-} else {
-  doFetch = (path, init = {}) => fetch(`${base}${path}`, init);
-}
-
-// 1. Unlicensed GET /api/demo/402-feed -> HTTP 402 + Link + WWW-Authenticate
-const unauth = await doFetch("/api/demo/402-feed");
-assert.equal(unauth.status, 402);
-assert.ok((unauth.headers.get("link") || "").includes('rel="airightx-license"'));
-assert.ok((unauth.headers.get("www-authenticate") || "").startsWith("Airightx "));
-
-// 2. Fake 24-char receipt header -> MUST FAIL CLOSED 402 (MALFORMED_RECEIPT)
-const fake24 = await doFetch("/api/demo/402-feed", {
-  headers: { "x-iae-license-receipt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
-});
-assert.equal(fake24.status, 402);
-assert.equal(fake24.headers.get("x-iae-receipt-error"), "MALFORMED_RECEIPT");
-
-// 3. Mint a live TTL-bound Ed25519-signed quote via POST /api/demo/quotes
-const q1Res = await doFetch("/api/demo/quotes", {
-  method: "POST",
-  headers: { "content-type": "application/json", "x-tenant-id": "tenant-e2e-alpha", "x-agent-id": "agent-e2e-01" },
-  body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 10, territory: "US" })
-});
-assert.equal(q1Res.status, 201);
-const q1 = await q1Res.json();
-assert.ok(q1.quote.quoteId.startsWith("qt-live-"));
-assert.ok(q1.quote.expiresAt);
-assert.ok(q1.quoteSignature);
-
-// 4. Stale/tampered expectedPolicySnapshotHash on POST /api/demo/receipts -> HTTP 409
-const badHash = await doFetch("/api/demo/receipts", {
-  method: "POST",
-  headers: { "content-type": "application/json", "idempotency-key": `idem-bad-${Date.now()}`, "x-tenant-id": "tenant-e2e-alpha" },
-  body: JSON.stringify({ kid: q1.kid, quote: q1.quote, quoteSignature: q1.quoteSignature, expectedPolicySnapshotHash: "0".repeat(64) })
-});
-assert.equal(badHash.status, 409);
-
-// 5. Issue genuine live Ed25519 receipt via POST /api/demo/receipts
-const idemKey = `idem-live-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-const r1Res = await doFetch("/api/demo/receipts", {
-  method: "POST",
-  headers: { "content-type": "application/json", "idempotency-key": idemKey, "x-tenant-id": "tenant-e2e-alpha" },
-  body: JSON.stringify({ kid: q1.kid, quote: q1.quote, quoteSignature: q1.quoteSignature, expectedPolicySnapshotHash: q1.quote.policySnapshotHash })
-});
-assert.equal(r1Res.status, 201);
-const r1 = await r1Res.json();
-assert.ok(r1.receiptHeader && r1.receipt.payload.quoteId === q1.quote.quoteId);
-
-// 6. Retry SAME Idempotency-Key + SAME quote -> replays identical receiptId (in local or warm isolate)
-const r1ReplayRes = await doFetch("/api/demo/receipts", {
-  method: "POST",
-  headers: { "content-type": "application/json", "idempotency-key": idemKey, "x-tenant-id": "tenant-e2e-alpha" },
-  body: JSON.stringify({ kid: q1.kid, quote: q1.quote, quoteSignature: q1.quoteSignature, expectedPolicySnapshotHash: q1.quote.policySnapshotHash })
-});
-assert.equal(r1ReplayRes.status, 201);
-const r1Replay = await r1ReplayRes.json();
-const replayedHeader = r1ReplayRes.headers.get("idempotent-replayed");
-if (mode === "local") {
-  assert.equal(replayedHeader, "true");
-  assert.equal(r1Replay.receipt.payload.receiptId, r1.receipt.payload.receiptId);
-}
-
-// 7. Reuse SAME Idempotency-Key with DIFFERENT quoteId -> HTTP 409 IDEMPOTENCY_PAYLOAD_MISMATCH (local / warm isolate)
-const q2Res = await doFetch("/api/demo/quotes", {
-  method: "POST",
-  headers: { "content-type": "application/json", "x-tenant-id": "tenant-e2e-alpha" },
-  body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 20, territory: "US" })
-});
-const q2 = await q2Res.json();
-const conflictRes = await doFetch("/api/demo/receipts", {
-  method: "POST",
-  headers: { "content-type": "application/json", "idempotency-key": idemKey, "x-tenant-id": "tenant-e2e-alpha" },
-  body: JSON.stringify({ kid: q2.kid, quote: q2.quote, quoteSignature: q2.quoteSignature, expectedPolicySnapshotHash: q2.quote.policySnapshotHash })
-});
-if (mode === "local") {
-  assert.equal(conflictRes.status, 409);
-}
-
-// 8. UNLOCK GET /api/demo/402-feed with live Ed25519 receiptHeader -> HTTP 200 OK!
-const unlockRes = await doFetch("/api/demo/402-feed", {
-  headers: { "x-iae-license-receipt": r1.receiptHeader }
-});
-assert.equal(unlockRes.status, 200, "Genuine live Ed25519 receipt MUST unlock HTTP 200!");
-assert.equal(unlockRes.headers.get("x-iae-receipt-verified"), "true");
-const unlockedData = await unlockRes.json();
-assert.equal(unlockedData.unlocked, true);
-assert.equal(unlockedData.dataset.code, "SEMI-HBM4-SUPPLY");
-
-// 9. 1-byte tampered live receipt -> MUST FAIL CLOSED 402 (INVALID_ED25519_SIGNATURE)
-const tampered = {
-  ...r1.receipt,
-  payload: { ...r1.receipt.payload, totalMinorUnits: 0 },
-  payloadSha256: undefined
+// Local mode uses a real persistent Ed25519 private JWK + fresh InMemoryTenantLedgerStore
+const localKeyPair = generateKeyPairSync("ed25519");
+const localPrivJwk = {
+  ...localKeyPair.privateKey.export({ format: "jwk" }),
+  kid: "airightx-local-test-ed25519-v2",
+  alg: "EdDSA",
+  use: "sig"
 };
-const tamperUnlock = await doFetch("/api/demo/402-feed", {
-  headers: { "x-iae-license-receipt": encodeReceiptHeader(tampered) }
-});
-assert.equal(tamperUnlock.status, 402);
-assert.equal(tamperUnlock.headers.get("x-iae-receipt-error"), "INVALID_ED25519_SIGNATURE");
+const localEnv = {
+  SANDBOX_ED25519_PRIVATE_JWK: JSON.stringify(localPrivJwk),
+  __localLedgerStore: new InMemoryTenantLedgerStore()
+};
 
-// 10. Live adversarial /api/demo/approve with spoofed HUMAN_OWNER header -> HTTP 403
-const approveRes = await doFetch("/api/demo/approve", {
-  method: "POST",
-  headers: { authorization: "Bearer agent_sandbox_token", "x-actor-type": "HUMAN_OWNER", "content-type": "application/json" },
-  body: JSON.stringify({ confirmation: true, actorType: "HUMAN_OWNER" })
-});
-assert.equal(approveRes.status, 403);
-const approveBody = await approveRes.json();
-assert.equal(approveBody.error, "HUMAN_APPROVAL_REQUIRED");
+async function req(path, init = {}) {
+  const url = `${BASE_URL}${path}`;
+  if (mode === "live") {
+    return fetch(url, init);
+  }
+  return workerApp.fetch(new Request(url, init), localEnv);
+}
 
+const results = [];
+async function check(name, fn) {
+  await fn();
+  results.push({ name, passed: true });
+}
+
+const tenantId = `cl-tenant-${randomUUID().slice(0, 8)}`;
+let quoteResObj;
+let receiptResObj;
+let idemKey;
+
+// 1. Unlicensed GET /api/demo/402-feed -> HTTP 402 + live Link + WWW-Authenticate + accurate nextMachineSteps
+await check("01_unlicensed_402_challenge", async () => {
+  const r = await req("/api/demo/402-feed");
+  assert.equal(r.status, 402);
+  assert.ok((r.headers.get("www-authenticate") || "").startsWith("Airightx "));
+  assert.ok((r.headers.get("link") || "").includes("https://airightx.com/api/demo/quotes"));
+  assert.ok(!(r.headers.get("link") || "").includes("api.airightx.com"));
+  const b = await r.json();
+  assert.equal(b.error, "LICENSE_REQUIRED");
+  assert.ok(b.nextMachineSteps[1].includes("quoteSignature"));
+});
+
+// 2. Fake 24-char receipt -> 402 MALFORMED_RECEIPT
+await check("02_fake_24char_receipt_blocked", async () => {
+  const r = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": "AAAAAAAAAAAAAAAAAAAAAAAAAAAA" } });
+  assert.equal(r.status, 402);
+  assert.equal(r.headers.get("x-iae-receipt-error"), "MALFORMED_RECEIPT");
+});
+
+// 3. Public golden sample receipt MUST NOT unlock live /api/demo/402-feed!
+await check("03_golden_sample_cannot_unlock_live_feed", async () => {
+  const sample = await (await req("/api/verify/sample")).json();
+  const r = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": encodeReceiptHeader(sample) } });
+  assert.equal(r.status, 402, "Public golden sample fixture MUST fail closed on /api/demo/402-feed!");
+});
+
+// 4. $0 asset substitution (A2A-HTTP402-MIDDLEWARE -> SEMI-HBM4-SUPPLY feed) MUST FAIL CLOSED 402!
+await check("04_zero_dollar_asset_substitution_blocked", async () => {
+  const freeQuoteRes = await req("/api/demo/quotes", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tenant-id": tenantId },
+    body: JSON.stringify({ assetCode: "A2A-HTTP402-MIDDLEWARE", callCount: 5, territory: "US" })
+  });
+  assert.equal(freeQuoteRes.status, 201);
+  const freeQ = await freeQuoteRes.json();
+  assert.equal(freeQ.quote.totalMinorUnits, 0);
+
+  const freeRcptRes = await req("/api/demo/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": `free-${randomUUID()}`, "x-tenant-id": tenantId },
+    body: JSON.stringify({
+      kid: freeQ.kid,
+      quote: freeQ.quote,
+      quoteSignature: freeQ.quoteSignature,
+      expectedPolicySnapshotHash: freeQ.quote.policySnapshotHash
+    })
+  });
+  assert.equal(freeRcptRes.status, 201);
+  const freeRcpt = await freeRcptRes.json();
+
+  const bypassAttempt = await req("/api/demo/402-feed", {
+    headers: { "x-iae-license-receipt": freeRcpt.receiptHeader }
+  });
+  assert.equal(bypassAttempt.status, 402, "$0 catalog asset receipt MUST NOT unlock SEMI-HBM4-SUPPLY feed!");
+  assert.ok(["POLICY_MISMATCH", "ASSET_MISMATCH"].includes(bypassAttempt.headers.get("x-iae-receipt-error")));
+});
+
+// 5. Mint domain-separated Ed25519 quote for SEMI-HBM4-SUPPLY (callCount: 2)
+await check("05_mint_signed_quote", async () => {
+  const r = await req("/api/demo/quotes", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tenant-id": tenantId },
+    body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 2, territory: "US" })
+  });
+  assert.equal(r.status, 201);
+  quoteResObj = await r.json();
+  assert.equal(quoteResObj.quote.artifactType, "QUOTE");
+  assert.equal(quoteResObj.quote.totalMinorUnits, 550);
+  assert.equal(quoteResObj.signingMode, "persistent-worker-secret");
+});
+
+// 6. Quote-as-Receipt attack: unpaid quote presented as X-IAE-License-Receipt MUST FAIL CLOSED 402!
+await check("06_quote_as_receipt_blocked", async () => {
+  const quoteAsReceiptHeader = encodeReceiptHeader({
+    kid: quoteResObj.kid,
+    alg: "EdDSA",
+    payload: quoteResObj.quote,
+    signature: quoteResObj.quoteSignature
+  });
+  const r = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": quoteAsReceiptHeader } });
+  assert.equal(r.status, 402, "Unpaid quote MUST NEVER unlock protected 402 resource!");
+  assert.equal(r.headers.get("x-iae-receipt-error"), "INVALID_ARTIFACT_TYPE");
+});
+
+// 7. Wrong policySnapshotHash -> 409 POLICY_SNAPSHOT_MISMATCH
+await check("07_policy_pinning_409", async () => {
+  const r = await req("/api/demo/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": `badhash-${randomUUID()}`, "x-tenant-id": tenantId },
+    body: JSON.stringify({
+      kid: quoteResObj.kid,
+      quote: quoteResObj.quote,
+      quoteSignature: quoteResObj.quoteSignature,
+      expectedPolicySnapshotHash: "0".repeat(64)
+    })
+  });
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).error, "POLICY_SNAPSHOT_MISMATCH");
+});
+
+// 8. Omitted X-Tenant-Id (or mismatched tenant) MUST FAIL CLOSED 403 QUOTE_TENANT_MISMATCH!
+await check("08_omitted_tenant_header_blocked_403", async () => {
+  const r = await req("/api/demo/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": `noten-${randomUUID()}` },
+    body: JSON.stringify({
+      kid: quoteResObj.kid,
+      quote: quoteResObj.quote,
+      quoteSignature: quoteResObj.quoteSignature,
+      expectedPolicySnapshotHash: quoteResObj.quote.policySnapshotHash
+    })
+  });
+  assert.equal(r.status, 403, "Omitting X-Tenant-Id MUST NOT bypass tenant check!");
+  assert.equal((await r.json()).error, "QUOTE_TENANT_MISMATCH");
+});
+
+// 9. Valid atomic settlement -> 201, Idempotent-Replayed: false, real BigInt clearing summary
+await check("09_atomic_settlement_and_receipt", async () => {
+  idemKey = `cl-idem-${randomUUID()}`;
+  const r = await req("/api/demo/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": idemKey, "x-tenant-id": tenantId },
+    body: JSON.stringify({
+      kid: quoteResObj.kid,
+      quote: quoteResObj.quote,
+      quoteSignature: quoteResObj.quoteSignature,
+      expectedPolicySnapshotHash: quoteResObj.quote.policySnapshotHash
+    })
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.headers.get("idempotent-replayed"), "false");
+  receiptResObj = await r.json();
+  assert.equal(receiptResObj.receipt.payload.artifactType, "USAGE_RECEIPT");
+  assert.equal(receiptResObj.clearingSummary.debitMinorUnits, 550);
+  assert.equal(receiptResObj.clearingSummary.creditMinorUnits, 550);
+  assert.equal(receiptResObj.clearingSummary.roundingDriftMinorUnits, 0);
+});
+
+// 10. STRICT Idempotent Replay (BOTH local AND live — zero skipping!)
+await check("10_strict_idempotent_replay_true", async () => {
+  const r = await req("/api/demo/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": idemKey, "x-tenant-id": tenantId },
+    body: JSON.stringify({
+      kid: quoteResObj.kid,
+      quote: quoteResObj.quote,
+      quoteSignature: quoteResObj.quoteSignature,
+      expectedPolicySnapshotHash: quoteResObj.quote.policySnapshotHash
+    })
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.headers.get("idempotent-replayed"), "true", "Idempotent replay MUST return Idempotent-Replayed: true!");
+  const replayObj = await r.json();
+  assert.equal(replayObj.receipt.payload.receiptId, receiptResObj.receipt.payload.receiptId);
+});
+
+// 11. STRICT 1:1 Quote Consumption: SAME quote + NEW Idempotency-Key -> 409 QUOTE_ALREADY_CONSUMED!
+await check("11_one_to_one_quote_consumption_409", async () => {
+  const r = await req("/api/demo/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": `newkey-${randomUUID()}`, "x-tenant-id": tenantId },
+    body: JSON.stringify({
+      kid: quoteResObj.kid,
+      quote: quoteResObj.quote,
+      quoteSignature: quoteResObj.quoteSignature,
+      expectedPolicySnapshotHash: quoteResObj.quote.policySnapshotHash
+    })
+  });
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).error, "QUOTE_ALREADY_CONSUMED");
+});
+
+// 12. STRICT Idempotency Payload Conflict (BOTH local AND live — zero skipping!)
+await check("12_strict_idempotency_conflict_409", async () => {
+  const q2Res = await req("/api/demo/quotes", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tenant-id": tenantId },
+    body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 5, territory: "US" })
+  });
+  assert.equal(q2Res.status, 201);
+  const q2 = await q2Res.json();
+
+  const conflictRes = await req("/api/demo/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": idemKey, "x-tenant-id": tenantId },
+    body: JSON.stringify({
+      kid: q2.kid,
+      quote: q2.quote,
+      quoteSignature: q2.quoteSignature,
+      expectedPolicySnapshotHash: q2.quote.policySnapshotHash
+    })
+  });
+  assert.equal(conflictRes.status, 409);
+  assert.equal((await conflictRes.json()).error, "IDEMPOTENCY_PAYLOAD_MISMATCH");
+});
+
+// 13. Receipt-as-Quote attack: submitting issued receipt as a quote MUST FAIL CLOSED 403!
+await check("13_receipt_as_quote_blocked_403", async () => {
+  const r = await req("/api/demo/receipts", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": `raq-${randomUUID()}`, "x-tenant-id": tenantId },
+    body: JSON.stringify({
+      kid: receiptResObj.receipt.kid,
+      quote: receiptResObj.receipt.payload,
+      quoteSignature: receiptResObj.receipt.signature,
+      expectedPolicySnapshotHash: receiptResObj.receipt.payload.policySnapshotHash
+    })
+  });
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).error, "INVALID_QUOTE_SIGNATURE");
+});
+
+// 14. Unlock /api/demo/402-feed + STRICT callCount=2 Quota Metering!
+await check("14_unlock_and_quota_exhaustion", async () => {
+  const u1 = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": receiptResObj.receiptHeader } });
+  assert.equal(u1.status, 200);
+  assert.equal(u1.headers.get("x-iae-quota-remaining"), "1");
+
+  const u2 = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": receiptResObj.receiptHeader } });
+  assert.equal(u2.status, 200);
+  assert.equal(u2.headers.get("x-iae-quota-remaining"), "0");
+
+  const u3 = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": receiptResObj.receiptHeader } });
+  assert.equal(u3.status, 402, "3rd call on callCount=2 receipt MUST fail with RECEIPT_QUOTA_EXHAUSTED!");
+  assert.equal(u3.headers.get("x-iae-receipt-error"), "RECEIPT_QUOTA_EXHAUSTED");
+});
+
+// 15. Tampered receipt -> 402
+await check("15_tampered_receipt_blocked_402", async () => {
+  const tampered = {
+    ...receiptResObj.receipt,
+    payload: { ...receiptResObj.receipt.payload, totalMinorUnits: 0 },
+    payloadSha256: undefined
+  };
+  const r = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": encodeReceiptHeader(tampered) } });
+  assert.equal(r.status, 402);
+});
+
+// 16. /api/demo/approve with spoofed X-Actor-Type: HUMAN_OWNER -> 403 HUMAN_APPROVAL_REQUIRED
+await check("16_approve_spoof_blocked_403", async () => {
+  const r = await req("/api/demo/approve", { method: "POST", headers: { "x-actor-type": "HUMAN_OWNER" } });
+  assert.equal(r.status, 403);
+  const b = await r.json();
+  assert.equal(b.error, "HUMAN_APPROVAL_REQUIRED");
+  assert.equal(b.spoofedActorHeaderIgnored, true);
+});
+
+// 17. /api/verify checks BOTH live receipt (trustedByAirightx: true) AND sample fixture
+await check("17_verify_live_and_sample", async () => {
+  const vLive = await (await req("/api/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ receipt: receiptResObj.receipt, expectedAudience: "airightx.com" })
+  })).json();
+  assert.equal(vLive.verified, true);
+  assert.equal(vLive.trustAnchor, "airightx-jwks");
+  assert.equal(vLive.trustedByAirightx, true);
+
+  const sample = await (await req("/api/verify/sample")).json();
+  const vSample = await (await req("/api/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ receipt: sample })
+  })).json();
+  assert.equal(vSample.verified, true);
+  assert.equal(vSample.keyPurpose, "sample-only");
+});
+
+const passedCount = results.filter((r) => r.passed).length;
 console.log(JSON.stringify({
+  suite: mode === "live" ? "LIVE_EDGE_CANARY" : "PORTABLE_CLOSED_LOOP",
   mode,
-  checksPassed: "10/10",
-  signingMode: r1.signingMode,
-  quoteId: q1.quote.quoteId,
-  unlockedHttpStatus: unlockRes.status,
-  unlockedDataset: unlockedData.dataset.code,
-  fake24CharBlocked: fake24.status === 402,
-  tamperBlocked: tamperUnlock.status === 402,
-  approveAgentBlocked403: approveRes.status === 403,
-  idempotentReplayStatus: replayedHeader,
-  idempotentConflictStatus: conflictRes.status
+  checksPassed: `${passedCount}/${results.length}`,
+  skippedChecks: 0,
+  durableLedgerMode: receiptResObj.durableLedgerMode,
+  signingMode: receiptResObj.signingMode
 }, null, 2));

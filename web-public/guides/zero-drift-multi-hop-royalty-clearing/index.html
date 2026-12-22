@@ -111,11 +111,11 @@
    - Decision REJECT → emits exactly 1 reversal (releases hold).
    - Decision ACCEPT → emits exactly 2 reversals (releases hold + voids accrual).</pre>
 
-    <h2>Micropayment Unit Economics: Why Phase C Uses Net-Batching</h2>
+    <h2>Planned Micropayment Unit Economics: Net-Batching Architecture</h2>
     <p>
       Running a $0.10 AI tool call directly through a $0.30 + 2.9% card rail loses money on every call.
-      In Phase C (commercial clearing), <code>airightx.com</code> keeps real-time clearing inside the integer minor-unit ledger backed by prepaid buyer wallets and periodic batch payouts via Stripe Connect, compressing payment rail overhead below ~1.8%.
-      <em>(Current Phase A pilot runs strictly at 0% platform fee with <code>financialAuthority: false</code> and <code>payoutEligible: false</code>.)</em>
+      Future commercial clearing designs keep real-time accrual inside an integer minor-unit ledger backed by periodic net-batch settlement rather than per-call card fees.
+      <em>(Current Phase A public sandbox operates strictly at 0% platform fee with <code>financialAuthority: false</code> and <code>payoutEligible: false</code>; commercial billing is not live today.)</em>
     </p>
 
     <div class="cta-dark">
@@ -132,6 +132,6 @@
     </div>
   </main>
 
-  <footer class="footer-reveal">AI right (airightx.com) · AWS US East (us-east-1) · Phase A Simulation (0% Fee)</footer>
+  <footer class="footer-reveal">AI right (airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Phase A Simulation (0% Fee)</footer>
 </body>
 </html>

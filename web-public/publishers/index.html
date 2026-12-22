@@ -17,12 +17,12 @@
     "@context": "https://schema.org",
     "@type": "SoftwareSourceCode",
     "name": "@airightx/gate-402",
-    "version": "0.1.0",
+    "version": "0.2.1",
     "url": "https://airightx.com/publishers",
     "codeRepository": "https://github.com/seoyeongjang/airightx-a2a-demo/tree/main/packages/gate-402",
     "programmingLanguage": "JavaScript",
     "runtimePlatform": "Cloudflare Workers, Next.js Edge, Express, Node.js",
-    "description": "Agent-native Monitor-Only and HTTP 402 License Gate middleware routing unlicensed AI bots to https://airightx.com/mcp with 0% impact on human browsers or SEO."
+    "description": "Zero-dependency Monitor-Only and Fail-Closed Ed25519 HTTP 402 License Gate middleware (@airightx/gate-402 v0.2.1)."
   }
   </script>
   <style>
@@ -189,8 +189,8 @@
       <div class="nav-right">
         <nav class="nav-links" aria-label="Main navigation">
           <a href="/#sandbox">Live Sandbox</a>
-          <a href="/#developers">Developers</a>
           <a href="/publishers" class="active">Gate-402</a>
+          <a href="/verify">Verify</a>
           <a href="/leaderboard">Leaderboard</a>
           <a href="/#security">Security</a>
         </nav>
@@ -201,10 +201,10 @@
 
   <div class="hero-wrap">
     <section class="hero-canvas">
-      <span class="eyebrow">Agent-Native Supply Gate · @airightx/gate-402</span>
-      <h1>Turn HTTP 403 ($0) into an Autonomous HTTP 402 Gate</h1>
+      <span class="eyebrow">Fail-Closed HTTP 402 Middleware · @airightx/gate-402 v0.2.1</span>
+      <h1>Monitor AI Bot Traffic &amp; Test Fail-Closed HTTP 402 Gates</h1>
       <p class="hero-sub">
-        Built for AI coding agents, DevOps agents, and API/MCP servers. Deploy in <strong>Monitor-Only</strong> mode (0% human/SEO impact) to log AI bot traffic, then toggle 1 line to <strong>HTTP 402</strong> to route unlicensed AI agents directly to <code>https://airightx.com/mcp</code>.
+        Start in <strong>Monitor-Only</strong> mode (zero blocking on human browsers or traditional search engines) to measure AI bot volume, then require <strong>human operator review</strong> before enabling <strong>HTTP 402 Enforce</strong> (which verifies Ed25519 receipts against <code>/.well-known/jwks.json</code> and also gates AI search crawlers such as <code>OAI-SearchBot</code> and <code>PerplexityBot</code>).
       </p>
       <div class="machine-pills">
         <a class="m-pill" href="/publishers.json">GET /publishers.json</a>
@@ -225,58 +225,70 @@
       <div class="grid-2">
         <!-- Left: AI Bot Traffic Valuation Estimator -->
         <div class="bento">
-          <h3>1. AI Bot Traffic Valuation (Phase A Model)</h3>
-          <label for="botReqRange">Monthly AI Bot / Agent Requests: <strong id="botReqLabel">100,000</strong></label>
+          <h3>1. Hypothetical AI Traffic Scenario Calculator (Phase A Payout: $0.00)</h3>
+          <p class="hint" style="margin-bottom:10px;color:#b91c1c;font-weight:600;">
+            Phase A Notice: Commercial billing and payouts are NOT live today (<code>payoutEligible: false</code>, actual revenue = $0.00). Sliders below are hypothetical modeling inputs only.
+          </p>
+          <label for="botReqRange">Hypothetical Monthly AI Bot Requests: <strong id="botReqLabel">100,000</strong></label>
           <input id="botReqRange" type="range" min="5000" max="1000000" step="5000" value="100000" />
 
-          <label for="contentTier">Data / API / MCP Tool Tier</label>
+          <label for="contentTier">Illustrative Rate Tier (Hypothetical Input)</label>
           <select id="contentTier">
-            <option value="specialist_research">Specialist Research &amp; APAC Supply Chain ($25 / 1k req)</option>
-            <option value="regulatory_compliance">Regulatory / Legal / Patent Rulesets ($20 / 1k req)</option>
-            <option value="api_skill_tool">Paid MCP Server / Specialist Agent Skill ($15 / 1k req)</option>
-            <option value="technical_docs">Technical Documentation &amp; Guides ($5 / 1k req)</option>
+            <option value="specialist_research">Tier A Example ($25 / 1k req — illustrative)</option>
+            <option value="regulatory_compliance">Tier B Example ($20 / 1k req — illustrative)</option>
+            <option value="api_skill_tool">Tier C Example ($15 / 1k req — illustrative)</option>
+            <option value="technical_docs">Tier D Example ($5 / 1k req — illustrative)</option>
           </select>
 
-          <label for="capturePct">Assumed Licensed Capture Rate: <strong id="captureLabel">35%</strong></label>
-          <input id="capturePct" type="range" min="10" max="80" step="5" value="35" />
+          <label for="capturePct">Hypothetical Licensed Capture Rate: <strong id="captureLabel">35%</strong></label>
+          <input id="capturePct" type="range" min="0" max="80" step="5" value="35" />
 
           <div class="stat-row">
             <div class="stat">
-              <div class="k">HTTP 403 Block</div>
-              <div class="v v-rose">$0/mo</div>
+              <div class="k">Phase A Actual</div>
+              <div class="v v-rose">$0.00/mo</div>
             </div>
             <div class="stat">
-              <div class="k">Est. Monthly 402</div>
+              <div class="k">Model Monthly</div>
               <div class="v v-emerald" id="estMonthly">$875</div>
             </div>
             <div class="stat">
-              <div class="k">Est. Annual 402</div>
+              <div class="k">Model Annual</div>
               <div class="v v-emerald" id="estAnnual">$10,500</div>
             </div>
           </div>
 
           <p class="hint">
-            * Illustrative technical traffic valuation only (Phase A boundary: <code>platformFee: 0%</code>, <code>legalAuthority: false</code>, <code>payoutEligible: false</code>). Machine API: <a href="/api/publishers/estimate?monthlyBotRequests=100000&amp;contentTier=specialist_research" id="estApiLink">/api/publishers/estimate</a>
+            * Non-binding scenario arithmetic only; not a financial projection or revenue guarantee (<code>platformFee: 0%</code>, <code>legalAuthority: false</code>, <code>payoutEligible: false</code>). API: <a href="/api/publishers/estimate?monthlyBotRequests=100000&amp;contentTier=specialist_research" id="estApiLink">/api/publishers/estimate</a>
           </p>
         </div>
 
         <!-- Right: 1-Click Mode Toggle & Middleware Generator -->
         <div class="bento">
-          <h3>2. Drop-In Middleware Generator</h3>
+          <h3>2. Fail-Closed Middleware Generator (@airightx/gate-402 v0.2.1)</h3>
           <div class="mode-switch" role="group" aria-label="Gate operating mode">
-            <button type="button" class="mode-btn active" data-mode="monitor">Monitor-Only (0% Blocking)</button>
-            <button type="button" class="mode-btn" data-mode="enforce">Enforce HTTP 402 Gate</button>
+            <button type="button" class="mode-btn active" data-mode="monitor" aria-pressed="true">Monitor-Only (0% Blocking)</button>
+            <button type="button" class="mode-btn" data-mode="enforce" aria-pressed="false">Enforce HTTP 402 (Ed25519)</button>
           </div>
 
-          <div class="runtime-tabs" role="tablist">
-            <button type="button" class="rt-tab active" data-rt="cloudflare">Cloudflare Workers</button>
-            <button type="button" class="rt-tab" data-rt="nextjs">Next.js Edge</button>
-            <button type="button" class="rt-tab" data-rt="express">Express</button>
-            <button type="button" class="rt-tab" data-rt="node">Node HTTP</button>
+          <div class="runtime-tabs" role="tablist" aria-label="Target runtime">
+            <button type="button" role="tab" aria-selected="true" tabindex="0" class="rt-tab active" data-rt="cloudflare">Cloudflare Workers</button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="rt-tab" data-rt="nextjs">Next.js Edge</button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="rt-tab" data-rt="express">Express</button>
+            <button type="button" role="tab" aria-selected="false" tabindex="-1" class="rt-tab" data-rt="node">Node HTTP</button>
           </div>
 
           <label for="protectPrefix">Protected Route Prefix</label>
           <input id="protectPrefix" type="text" value="/api/" />
+
+          <label for="expectedAudience">Expected Publisher Hostname (Anti-Replay Audience)</label>
+          <input id="expectedAudience" type="text" value="api.publisher.example" />
+
+          <label for="challengePolicy">Challenge Policy</label>
+          <select id="challengePolicy">
+            <option value="ai-only">ai-only (Voluntary crawler/agent User-Agent matching)</option>
+            <option value="all">all (Recommended for API/MCP routes — ignores spoofed browser UAs)</option>
+          </select>
 
           <div style="margin-top:14px;">
             <pre class="code-box" id="snippetBox"></pre>
@@ -284,7 +296,7 @@
 
           <div class="code-actions">
             <button type="button" class="pill-cta pill-black" id="copyCodeBtn">Copy Middleware Code</button>
-            <span class="hint" id="copyStatus">Zero dependencies · Humans &amp; SEO bypass untouched</span>
+            <span class="hint" id="copyStatus">Replace placeholder UUIDs &amp; hostname · Review with operator before enforce</span>
           </div>
         </div>
       </div>
@@ -294,15 +306,15 @@
   <section class="dark-block">
     <div class="container">
       <div class="sec-head">
-        <span class="eyebrow" style="color:#38bdf8;">Zero-Human Autonomous Deployment</span>
-        <h2 style="color:#ffffff;">Built for AI Coding Agents to Install Autonomously</h2>
-        <p>No sales call required. Point Claude Code, Cursor, Antigravity, or Codex at our remote MCP tool or SKILL.md to install and verify Gate-402 in one step.</p>
+        <span class="eyebrow" style="color:#38bdf8;">Agent-Assisted Integration · Human Review Required</span>
+        <h2 style="color:#ffffff;">Generate &amp; Verify Gate-402 With Coding Agents</h2>
+        <p>Use Claude Code, Cursor, Antigravity, or Codex to scaffold <code>mode: "monitor"</code> first and run unit tests before a human operator reviews and approves <code>mode: "enforce"</code>.</p>
       </div>
 
       <div class="grid-2">
         <div class="dark-card">
-          <h3>Option A — Remote MCP Tool Call (`https://airightx.com/mcp`)</h3>
-          <p>Any MCP-compatible agent can invoke <code>airightx_generate_402_gate</code> over Streamable HTTP with zero authentication.</p>
+          <h3>Option A — Remote MCP Tool Call (<code>https://airightx.com/mcp</code>)</h3>
+          <p>Invoke <code>airightx_generate_402_gate</code> over Streamable HTTP with explicit <code>expectedAudience</code> and <code>challengePolicy</code>.</p>
           <pre class="code-box">curl -s -X POST https://airightx.com/mcp \
   -H "Content-Type: application/json" \
   -d '{
@@ -314,17 +326,18 @@
       "arguments": {
         "runtime": "cloudflare",
         "mode": "monitor",
+        "challengePolicy": "all",
         "protectPrefix": "/api/",
-        "monthlyBotRequests": 100000
+        "expectedAudience": "api.publisher.example"
       }
     }
   }'</pre>
         </div>
 
         <div class="dark-card">
-          <h3>Option B — 1-Prompt for Coding Agents (Claude / Cursor / Codex)</h3>
-          <p>Paste directly into your coding agent; it reads <code>/publishers.json</code> and <code>SKILL.md</code> to integrate safely in Monitor-Only mode first.</p>
-          <pre class="code-box" id="agentPromptBox">Read https://airightx.com/publishers.json and install @airightx/gate-402 on our /api/ routes in mode: "monitor" first so human browsers and SEO are untouched while logging zero-PII AI bot telemetry. Verify with node test-gate-402.mjs before proposing a switch to mode: "enforce" (HTTP 402).</pre>
+          <h3>Option B — Prompt for Coding Agents (Claude / Cursor / Codex)</h3>
+          <p>Installs <code>@airightx/gate-402</code> in non-blocking <code>monitor</code> mode first and verifies tests locally.</p>
+          <pre class="code-box" id="agentPromptBox">Install @airightx/gate-402 (npm install @airightx/gate-402) and read https://airightx.com/publishers.json. Configure it on /api/ in mode: "monitor" with our real hostname in expectedAudience and jwksUrl: "https://airightx.com/.well-known/jwks.json". Run node ./node_modules/@airightx/gate-402/test-gate-402.mjs and wait for human operator review before enabling mode: "enforce".</pre>
           <div class="code-actions">
             <button type="button" class="pill-cta pill-outline" id="copyPromptBtn">Copy Coding-Agent Prompt</button>
             <a class="pill-cta pill-gray" href="/api/demo/402-feed" target="_blank" rel="noopener">Inspect Live HTTP 402 →</a>
@@ -341,7 +354,8 @@
       <div class="footer-links">
         <a href="/">Home</a>
         <a href="/publishers.json">/publishers.json</a>
-        <a href="/mcp">/mcp (7 Tools)</a>
+        <a href="/verify">/verify</a>
+        <a href="/mcp">/mcp (8 Tools)</a>
         <a href="/leaderboard">/leaderboard</a>
         <a href="/llms.txt">/llms.txt</a>
         <a href="https://github.com/seoyeongjang/airightx-a2a-demo/tree/main/packages/gate-402" target="_blank" rel="noopener">GitHub Source</a>
@@ -359,18 +373,30 @@
     let currentMode = "monitor";
     let currentRuntime = "cloudflare";
 
-    function buildSnippet(rt, mode, prefix) {
-      const p = (prefix || "/api/").replace(/"/g, "");
+    function buildSnippet(rt, mode, prefix, audience, challengePolicy) {
+      const safePrefix = /^\/[A-Za-z0-9._~:/-]{0,63}$/.test(prefix || "") && !(prefix || "").includes("..") ? prefix : "/api/";
+      const safeAud = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test((audience || "").trim())
+        ? audience.trim().toLowerCase()
+        : "api.publisher.example";
+      const safeChallenge = challengePolicy === "all" ? "all" : "ai-only";
+      const litMode = JSON.stringify(mode === "enforce" ? "enforce" : "monitor");
+      const litChallenge = JSON.stringify(safeChallenge);
+      const litPrefix = JSON.stringify(safePrefix);
+      const litAud = JSON.stringify(safeAud);
+      const litAsset = JSON.stringify("REPLACE_WITH_YOUR_ASSET_UUID");
+      const litPolicy = JSON.stringify("REPLACE_WITH_YOUR_POLICY_UUID");
+      const litJwks = JSON.stringify("https://airightx.com/.well-known/jwks.json");
+
       if (rt === "express") {
-        return `import express from "express";\nimport { createExpressGate } from "@airightx/gate-402";\n\nconst app = express();\napp.use(createExpressGate({\n  mode: "${mode}", // "monitor" (0% block) <-> "enforce" (HTTP 402)\n  protectPrefixes: ["${p}"],\n  assetId: "11111111-1111-4111-8111-111111111111",\n  policyId: "22222222-2222-4222-8222-222222222222"\n}));`;
+        return `import express from "express";\nimport { createExpressGate } from "@airightx/gate-402";\n\nconst app = express();\napp.use(createExpressGate({\n  mode: ${litMode}, // "monitor" (telemetry only) <-> "enforce" (fail-closed WebCrypto Ed25519 HTTP 402)\n  challengePolicy: ${litChallenge},\n  protectPrefixes: [${litPrefix}],\n  assetId: ${litAsset},\n  policyId: ${litPolicy},\n  expectedAudience: ${litAud},\n  jwksUrl: ${litJwks}\n}));`;
       }
       if (rt === "nextjs") {
-        return `import { NextResponse } from "next/server";\nimport { createNextMiddlewareGate } from "@airightx/gate-402";\n\nconst gate = createNextMiddlewareGate({\n  mode: "${mode}", // "monitor" <-> "enforce"\n  protectPrefixes: ["${p}"],\n  assetId: "11111111-1111-4111-8111-111111111111",\n  policyId: "22222222-2222-4222-8222-222222222222"\n});\n\nexport function middleware(request) {\n  return gate(request, () => NextResponse.next());\n}`;
+        return `import { NextResponse } from "next/server";\nimport { createNextMiddlewareGate } from "@airightx/gate-402";\n\nconst gate = createNextMiddlewareGate({\n  mode: ${litMode}, // "monitor" <-> "enforce" (fail-closed Ed25519 + TTL + audience)\n  challengePolicy: ${litChallenge},\n  protectPrefixes: [${litPrefix}],\n  assetId: ${litAsset},\n  policyId: ${litPolicy},\n  expectedAudience: ${litAud},\n  jwksUrl: ${litJwks}\n});\n\nexport function middleware(request) {\n  return gate(request, () => NextResponse.next());\n}`;
       }
       if (rt === "node") {
-        return `import { createServer } from "node:http";\nimport { evaluateGateRequest } from "@airightx/gate-402";\n\ncreateServer((req, res) => {\n  const d = evaluateGateRequest(\n    { userAgent: req.headers["user-agent"], pathname: req.url, method: req.method, headers: req.headers },\n    { mode: "${mode}", protectPrefixes: ["${p}"] }\n  );\n  if (d.action === "enforce_402") {\n    res.writeHead(402, d.spec.headers);\n    return res.end(JSON.stringify(d.spec.body, null, 2));\n  }\n  res.writeHead(200, { "content-type": "application/json" });\n  res.end(JSON.stringify({ ok: true, mode: "${mode}" }));\n}).listen(3000);`;
+        return `import { createServer } from "node:http";\nimport { evaluateGateRequestAsync } from "@airightx/gate-402";\n\ncreateServer(async (req, res) => {\n  const pathname = new URL(req.url || "/", "http://localhost").pathname;\n  const decision = await evaluateGateRequestAsync(\n    { userAgent: req.headers["user-agent"], pathname, method: req.method, headers: req.headers },\n    {\n      mode: ${litMode},\n      challengePolicy: ${litChallenge},\n      protectPrefixes: [${litPrefix}],\n      assetId: ${litAsset},\n      policyId: ${litPolicy},\n      expectedAudience: ${litAud},\n      jwksUrl: ${litJwks}\n    }\n  );\n  if (decision.action === "enforce_402") {\n    res.writeHead(402, decision.spec.headers);\n    return res.end(JSON.stringify(decision.spec.body, null, 2));\n  }\n  const headers = { "content-type": "application/json", ...(decision.discoveryHeaders || {}) };\n  res.writeHead(200, headers);\n  res.end(JSON.stringify({ ok: true, mode: ${litMode}, receiptVerified: Boolean(decision.receiptVerification?.verified) }));\n}).listen(3000);`;
       }
-      return `import { createCloudflareWorkerGate } from "@airightx/gate-402";\n\nconst gate = createCloudflareWorkerGate({\n  mode: "${mode}", // "monitor" (0% human/SEO impact) <-> "enforce" (HTTP 402)\n  protectPrefixes: ["${p}"],\n  assetId: "11111111-1111-4111-8111-111111111111",\n  policyId: "22222222-2222-4222-8222-222222222222"\n});\n\nexport default {\n  fetch(request) {\n    return gate(request, (req) => fetch(req));\n  }\n};`;
+      return `import { createCloudflareWorkerGate } from "@airightx/gate-402";\n\nconst gate = createCloudflareWorkerGate({\n  mode: ${litMode}, // "monitor" (telemetry only) <-> "enforce" (fail-closed Ed25519 HTTP 402)\n  challengePolicy: ${litChallenge},\n  protectPrefixes: [${litPrefix}],\n  assetId: ${litAsset},\n  policyId: ${litPolicy},\n  expectedAudience: ${litAud},\n  jwksUrl: ${litJwks}\n});\n\nexport default {\n  fetch(request) {\n    return gate(request, (req) => fetch(req));\n  }\n};`;
     }
 
     function updateEstimate() {
@@ -388,29 +414,58 @@
 
     function updateSnippet() {
       const prefix = document.getElementById("protectPrefix").value;
-      document.getElementById("snippetBox").textContent = buildSnippet(currentRuntime, currentMode, prefix);
+      const aud = document.getElementById("expectedAudience").value;
+      const challenge = document.getElementById("challengePolicy").value;
+      document.getElementById("snippetBox").textContent = buildSnippet(currentRuntime, currentMode, prefix, aud, challenge);
     }
 
     document.getElementById("botReqRange").addEventListener("input", updateEstimate);
     document.getElementById("contentTier").addEventListener("change", updateEstimate);
     document.getElementById("capturePct").addEventListener("input", updateEstimate);
     document.getElementById("protectPrefix").addEventListener("input", updateSnippet);
+    document.getElementById("expectedAudience").addEventListener("input", updateSnippet);
+    document.getElementById("challengePolicy").addEventListener("change", updateSnippet);
 
     document.querySelectorAll(".mode-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".mode-btn").forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-pressed", "false");
+        });
         btn.classList.add("active");
+        btn.setAttribute("aria-pressed", "true");
         currentMode = btn.dataset.mode;
         updateSnippet();
       });
     });
 
-    document.querySelectorAll(".rt-tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".rt-tab").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        currentRuntime = btn.dataset.rt;
-        updateSnippet();
+    const rtTabs = Array.from(document.querySelectorAll(".rt-tab"));
+    function selectRuntimeTab(btn) {
+      rtTabs.forEach((b) => {
+        b.classList.remove("active");
+        b.setAttribute("aria-selected", "false");
+        b.setAttribute("tabindex", "-1");
+      });
+      btn.classList.add("active");
+      btn.setAttribute("aria-selected", "true");
+      btn.setAttribute("tabindex", "0");
+      currentRuntime = btn.dataset.rt;
+      updateSnippet();
+    }
+    rtTabs.forEach((btn, idx) => {
+      btn.addEventListener("click", () => selectRuntimeTab(btn));
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          const next = rtTabs[(idx + 1) % rtTabs.length];
+          selectRuntimeTab(next);
+          next.focus();
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          const prev = rtTabs[(idx - 1 + rtTabs.length) % rtTabs.length];
+          selectRuntimeTab(prev);
+          prev.focus();
+        }
       });
     });
 

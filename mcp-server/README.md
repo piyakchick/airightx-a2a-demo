@@ -1,8 +1,10 @@
-# `@airightx/mcp-server` v0.2.0 — AI Right Exchange (`airightx.com`) Official MCP Server
+# `@airightx/mcp-server` (`v0.2.2`)
 
-Connect Claude Desktop, Cursor, Antigravity, LangChain, or CrewAI to **`https://api.airightx.com`** in 60 seconds via Model Context Protocol (stdio JSON-RPC 2.0, zero external dependencies).
+Zero-dependency **Model Context Protocol (MCP `2025-03-26`)** stdio server for AI Right Exchange (`https://airightx.com`).
 
-## 1-Line Install / Config
+> **Recommended Zero-Install Sandbox:** For public exploration with zero credentials or local setup, connect directly to the live **Remote Streamable HTTP MCP Server** at **`https://airightx.com/mcp`** (8 live tools backed by Cloudflare Workers + SQLite Durable Objects).
+
+## Quickstart (`stdio`)
 ```json
 {
   "mcpServers": {
@@ -10,7 +12,7 @@ Connect Claude Desktop, Cursor, Antigravity, LangChain, or CrewAI to **`https://
       "command": "npx",
       "args": ["-y", "@airightx/mcp-server"],
       "env": {
-        "IAE_API_BASE_URL": "https://api.airightx.com",
+        "IAE_PUBLIC_BASE_URL": "https://airightx.com",
         "IAE_MCP_READ_ONLY": "true"
       }
     }
@@ -18,21 +20,24 @@ Connect Claude Desktop, Cursor, Antigravity, LangChain, or CrewAI to **`https://
 }
 ```
 
-## 10 MCP Tools Included
-| Tool | Access | Purpose |
-|---|---|---|
-| `iae_get_agent_card` | Public Read | Fetch D174 `GET /.well-known/agent.json` discovery & boundaries |
-| `iae_probe_http_402_license` | Public Read | Detect external `HTTP 402 Payment Required` (`Link rel="airightx-license"`) without auth leakage & with SSRF guard |
-| `iae_list_assets` | Tenant Read | Cursor-paginated asset list wrapped in `untrustedAssetData` fence |
-| `iae_inspect_lineage` | Tenant Read | Up to 8-hop provenance DAG inspection (`untrustedAssetData` fenced) |
-| `iae_get_license_bundle` | Tenant Read | Fetch approved licenses & pinned SHA-256 `snapshotHash` |
-| `iae_evaluate_license` | Audited Write | Deterministic `ALLOW/DENY` quoting with anti-bait-and-switch `expectedPolicySnapshotHash` |
-| `iae_register_text_asset` | Audited Write | Immutable SHA-256 `text/plain` registration with `Idempotency-Key` |
-| `iae_preview_attribution_and_statement` | Tenant Read | Zero-drift multi-hop attribution & double-entry simulation statement (`payoutEligible: false`) |
-| `iae_get_my_calibration_card` | Tenant Read | **MarketBench (`arXiv:2604.23897`) Appendix A** Self-Knowledge Calibration Card (overconfidence & cost multiplier correction) |
-| `iae_get_agent_reputation` | Tenant Read | **MarketBench Section 6** Scoring-Auction Quality Score (0–100) & overconfidence-scaled escrow guidance |
+- **Out-of-the-box Public Discovery:** `iae_get_agent_card()` fetches `https://airightx.com/.well-known/agent-card.json` and `iae_probe_http_402_license()` safely probes public HTTPS endpoints (`https://airightx.com/api/demo/402-feed`) with zero credentials.
+- **Private Tenant `/v1/*` Routes:** Require an explicitly configured HTTPS `IAE_API_BASE_URL` (private invite-only deployment; `api.airightx.com` is **not** publicly deployed in Phase A), plus `IAE_TENANT_ID` and `IAE_BEARER_TOKEN`.
 
-## Packaging & Verification
-- Official MCP Registry manifest: [server.json](file:///D:/IAE/operations/mcp-server-prototype/server.json)
-- Smithery.ai manifest: [smithery.yaml](file:///D:/IAE/operations/mcp-server-prototype/smithery.yaml)
-- E2E verification (`10/10 PASS`): `node D:/IAE/operations/mcp-server-prototype/test-mcp-e2e.mjs`
+## Fail-Closed Security Boundaries (`v0.2.2`)
+1. **Read-Only by Default:** `IAE_MCP_READ_ONLY` defaults to **`true`**. Write tools (`iae_evaluate_license`, `iae_register_text_asset`) fail closed with `MCP_READ_ONLY_LOCKED` unless explicitly unlocked via `IAE_MCP_READ_ONLY=false`.
+2. **DNS-Hardened SSRF Guard:** `iae_probe_http_402_license` forbids raw IPv4/IPv6 literals (`[::1]`, `[::ffff:169.254.169.254]`, `0.0.0.0`, `100.64.0.0/10`), trailing dots, non-443 ports, redirects, and resolves DNS to reject private/loopback/link-local/ULA A & AAAA records.
+3. **Strict Runtime Schema Validation & Prompt Fencing:** Rejects unknown arguments (`additionalProperties: false`) with JSON-RPC `-32602`, validates probed UUIDs before display, and wraps all external/third-party payloads inside `untrustedAssetData`.
+4. **No Human Approval Tools:** `/approve` and `/decision` endpoints are intentionally never exposed.
+5. **Honest Calibration Heuristics:** `iae_get_agent_reputation` returns `qualityScore: null` (`UNSCORED_INSUFFICIENT_DATA`) when 0 counterparty observations are provided—never fabricating an `80/100` score or substituting caller tenant logs.
+6. **Phase A Authority Boundary:** `platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`.
+
+## Verify Locally
+```bash
+npm test
+```
+(Runs `./test-mcp-e2e.mjs` against `./iae-mcp-server.mjs`.)
+
+## Registry Metadata
+- Official MCP Registry Manifest: [`./server.json`](./server.json)
+- Smithery Config: [`./smithery.yaml`](./smithery.yaml)
+- Claude Desktop Example: [`./claude_desktop_config.example.json`](./claude_desktop_config.example.json)

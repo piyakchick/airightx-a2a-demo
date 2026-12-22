@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI right — Verify Ed25519 Receipt</title>
-  <meta name="description" content="Cryptographically verify AI Right Exchange (airightx.com) Ed25519 Usage Receipts against /.well-known/jwks.json via WebCrypto — Agent Passport compliance verification." />
+  <title>AI right — Phase A Sandbox Ed25519 Signature Demo</title>
+  <meta name="description" content="Verify domain-separated Phase A sandbox Ed25519 receipts directly in your browser via WebCrypto against /.well-known/jwks.json (technical signature demo; not legal or compliance clearance)." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=6" />
   <link rel="shortcut icon" href="/favicon.ico?v=6" />
@@ -160,10 +160,10 @@
 
   <div class="hero-wrap">
     <section class="hero-canvas">
-      <span class="eyebrow">Cryptographic Agent Passport · Ed25519 Trust Anchor</span>
-      <h1>Verify AI Usage Receipts in 1 Millisecond</h1>
+      <span class="eyebrow">Phase A Sandbox Signature Demo · Domain-Separated Ed25519</span>
+      <h1>Verify Sandbox Ed25519 Receipts in Your Browser</h1>
       <p class="hero-sub">
-        Compliance gatekeeper agents verify every external data/skill receipt directly against our public Ed25519 JWKS (<code>/.well-known/jwks.json</code>). Any 1-byte mutation fails closed.
+        Verifies domain-separated Ed25519 signatures (<code>AIRIGHTX_USAGE_RECEIPT_V1\0</code>) directly in your browser via WebCrypto against <code>/.well-known/jwks.json</code>. <strong>Not legal or compliance clearance:</strong> a valid signature proves only that the sandbox key signed the payload (<code>legalAuthority: false</code>, <code>payoutEligible: false</code>).
       </p>
       <div class="machine-pills">
         <a class="m-pill" href="/.well-known/jwks.json">GET /.well-known/jwks.json</a>
@@ -177,24 +177,24 @@
     <div class="container">
       <div class="grid-2">
         <div class="bento">
-          <h3>Signed Ed25519 Receipt JSON (Editable)</h3>
-          <textarea id="receiptInput" spellcheck="false">Loading live Phase A Ed25519 sample receipt...</textarea>
+          <h3><label for="receiptInput">Signed Ed25519 Receipt JSON (Editable)</label></h3>
+          <textarea id="receiptInput" spellcheck="false" aria-label="Signed Ed25519 Receipt JSON">Loading Phase A Ed25519 sample fixture...</textarea>
           <div class="btn-row">
-            <button type="button" class="pill-cta pill-black" id="verifyBtn">Verify Ed25519 Signature ✓</button>
+            <button type="button" class="pill-cta pill-black" id="verifyBtn">Verify via Browser WebCrypto ✓</button>
             <button type="button" class="pill-cta pill-danger" id="tamperBtn">Simulate Tamper ($7.50 → $0.00)</button>
-            <button type="button" class="pill-cta pill-gray" id="resetBtn">Reset Genuine Sample</button>
+            <button type="button" class="pill-cta pill-gray" id="resetBtn">Reset Sample Fixture</button>
           </div>
         </div>
 
         <div class="bento">
           <h3>Live Cryptographic Verification Result</h3>
-          <div class="verdict-box" id="verdictBox">
+          <div class="verdict-box" id="verdictBox" role="status" aria-live="polite">
             <div class="verdict-title" id="verdictTitle">Ready to verify</div>
-            <div class="hint" id="verdictMsg">Click Verify or Simulate Tamper to run live WebCrypto Ed25519 verification via POST /api/verify.</div>
+            <div class="hint" id="verdictMsg">Click Verify or Simulate Tamper to run client-side browser WebCrypto Ed25519 verification against /.well-known/jwks.json.</div>
           </div>
           <pre class="code-box" id="verdictJson">{ "status": "waiting" }</pre>
           <p class="hint" style="margin-top:12px;">
-            Phase A Sandbox Trust Anchor (`legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`). Production KMS keys activate after Gate 5 legal sign-off.
+            Sample fixture uses an isolated <code>sample-only</code> key bound to <code>audience: "sample.airightx.invalid"</code> so it cannot unlock live resources. Phase A boundary: <code>legalAuthority: false</code>, <code>financialAuthority: false</code>, <code>payoutEligible: false</code>.
           </p>
         </div>
       </div>
@@ -204,18 +204,18 @@
   <section class="dark-block">
     <div class="container">
       <div style="text-align:center;max-width:680px;margin:0 auto 36px;">
-        <span class="eyebrow" style="color:#38bdf8;">Compliance Gatekeeper Agents</span>
-        <h2 style="font-size:clamp(1.6rem,3vw,2.2rem);font-weight:800;letter-spacing:-0.03em;margin-bottom:10px;">Hardcode Fail-Closed Verification in 3 Lines</h2>
-        <p style="color:#a1a1aa;font-size:0.95rem;">Clone exchanges cannot forge signatures issued by the airightx Ed25519 trust anchor.</p>
+        <span class="eyebrow" style="color:#38bdf8;">Independent Verification · Zero Dependencies</span>
+        <h2 style="font-size:clamp(1.6rem,3vw,2.2rem);font-weight:800;letter-spacing:-0.03em;margin-bottom:10px;">Fail-Closed Ed25519 Verification in 4 Lines</h2>
+        <p style="color:#a1a1aa;font-size:0.95rem;">Verify domain-separated signatures, TTL expiry, key revocation, and expected audience directly against <code>/.well-known/jwks.json</code>.</p>
       </div>
       <div class="dark-grid">
         <div class="dark-card">
-          <h3>Zero-Dependency WebCrypto Verification (@airightx/gate-402)</h3>
+          <h3>Zero-Dependency WebCrypto Verification (@airightx/gate-402 v0.2.1)</h3>
           <p>Runs on Cloudflare Workers, Node 20+, Deno, and Bun with zero native binaries.</p>
           <pre class="code-box">import { verifyAirightxReceiptSignature } from "@airightx/gate-402";
 
 const jwks = await fetch("https://airightx.com/.well-known/jwks.json").then(r => r.json());
-const check = await verifyAirightxReceiptSignature(receipt, jwks);
+const check = await verifyAirightxReceiptSignature(receipt, jwks, { expectedAudience: "airightx.com" });
 if (!check.verified) throw new Error(`BLOCKED: ${check.reason}`);</pre>
         </div>
         <div class="dark-card">
@@ -252,10 +252,91 @@ if (!check.verified) throw new Error(`BLOCKED: ${check.reason}`);</pre>
 
   <script>
     let genuineReceipt = null;
+    let cachedJwks = null;
+    const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+    function canonicalize(value, depth = 0) {
+      if (depth > 16) throw new Error("MAX_DEPTH_EXCEEDED");
+      if (value === null) return "null";
+      if (typeof value === "boolean") return value ? "true" : "false";
+      if (typeof value === "number") {
+        if (!Number.isFinite(value)) throw new Error("NON_FINITE_NUMBER");
+        return JSON.stringify(Object.is(value, -0) ? 0 : value);
+      }
+      if (typeof value === "string") return JSON.stringify(value);
+      if (Array.isArray(value)) return "[" + value.map((v) => canonicalize(v, depth + 1)).join(",") + "]";
+      if (typeof value === "object") {
+        if (Object.prototype.hasOwnProperty.call(value, "__proto__")) throw new Error("FORBIDDEN_KEY: __proto__");
+        const keys = Object.keys(value).sort();
+        return "{" + keys.map((k) => {
+          if (FORBIDDEN_KEYS.has(k)) throw new Error("FORBIDDEN_KEY: " + k);
+          return JSON.stringify(k) + ":" + canonicalize(value[k], depth + 1);
+        }).join(",") + "}";
+      }
+      throw new Error("UNSUPPORTED_TYPE");
+    }
+
+    function b64uToBytes(s) {
+      if (!/^[A-Za-z0-9_-]+$/.test(s || "")) throw new Error("INVALID_BASE64URL");
+      const clean = s.replace(/-/g, "+").replace(/_/g, "/");
+      const pad = clean.length % 4 === 0 ? "" : "=".repeat(4 - (clean.length % 4));
+      const bin = atob(clean + pad);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function verifyInBrowser(receipt, jwks) {
+      const t0 = performance.now();
+      if (!receipt || typeof receipt !== "object" || !receipt.payload || typeof receipt.signature !== "string") {
+        return { verified: false, reason: "MALFORMED_RECEIPT", message: "Missing payload or signature." };
+      }
+      if (receipt.alg !== "EdDSA") return { verified: false, reason: "INVALID_ALGORITHM", message: "alg must be EdDSA." };
+      if (!receipt.kid) return { verified: false, reason: "MISSING_SIGNING_KID", message: "Explicit kid is required." };
+      if (receipt.payload.artifactType !== "USAGE_RECEIPT") {
+        return { verified: false, reason: "INVALID_ARTIFACT_TYPE", message: "artifactType must be USAGE_RECEIPT." };
+      }
+      let canonical;
+      try {
+        canonical = canonicalize(receipt.payload);
+      } catch (e) {
+        return { verified: false, reason: "INVALID_PAYLOAD", message: String(e.message || e) };
+      }
+      const enc = new TextEncoder();
+      const digestBuf = await crypto.subtle.digest("SHA-256", enc.encode(canonical));
+      const computedPayloadSha256 = Array.from(new Uint8Array(digestBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      if (receipt.payloadSha256 && receipt.payloadSha256 !== computedPayloadSha256) {
+        return { verified: false, reason: "PAYLOAD_SHA256_MISMATCH", message: "Payload SHA-256 digest mismatch.", computedPayloadSha256 };
+      }
+      const jwk = (jwks.keys || []).find((k) => k && k.kty === "OKP" && k.crv === "Ed25519" && k.kid === receipt.kid);
+      if (!jwk) return { verified: false, reason: "UNKNOWN_SIGNING_KEY", message: "No matching key in /.well-known/jwks.json.", computedPayloadSha256 };
+      const sigBytes = b64uToBytes(receipt.signature);
+      if (sigBytes.length !== 64) return { verified: false, reason: "INVALID_SIGNATURE_LENGTH", message: "Signature must be 64 bytes." };
+      const pubKey = await crypto.subtle.importKey("jwk", { kty: "OKP", crv: "Ed25519", x: jwk.x }, { name: "Ed25519" }, false, ["verify"]);
+      const domainBytes = enc.encode("AIRIGHTX_USAGE_RECEIPT_V1\0" + canonical);
+      const valid = await crypto.subtle.verify({ name: "Ed25519" }, pubKey, sigBytes, domainBytes);
+      const elapsedMs = Number((performance.now() - t0).toFixed(2));
+      if (!valid) {
+        return { verified: false, reason: "INVALID_ED25519_SIGNATURE", message: "Browser WebCrypto Ed25519 signature check failed.", kid: jwk.kid, computedPayloadSha256, verifiedInBrowserMs: elapsedMs };
+      }
+      return {
+        verified: true,
+        reason: "VALID_ED25519_SIGNATURE",
+        verificationEngine: "browser-webcrypto-ed25519",
+        verifiedInBrowserMs: elapsedMs,
+        trustAnchor: "airightx-jwks",
+        kid: jwk.kid,
+        keyPurpose: jwk.airightxPurpose || "live-sandbox",
+        audience: receipt.payload.audience,
+        policySnapshotHash: receipt.payload.policySnapshotHash,
+        computedPayloadSha256
+      };
+    }
 
     async function loadGenuine() {
-      const res = await fetch("/api/verify/sample");
-      genuineReceipt = await res.json();
+      const [sampleRes, jwksRes] = await Promise.all([fetch("/api/verify/sample"), fetch("/.well-known/jwks.json")]);
+      genuineReceipt = await sampleRes.json();
+      cachedJwks = await jwksRes.json();
       document.getElementById("receiptInput").value = JSON.stringify(genuineReceipt, null, 2);
       await runVerify();
     }
@@ -274,17 +355,28 @@ if (!check.verified) throw new Error(`BLOCKED: ${check.reason}`);</pre>
         msg.textContent = String(e.message || e);
         return;
       }
-      const res = await fetch("/api/verify", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ receipt: parsed })
-      });
-      const data = await res.json();
+
+      let data;
+      try {
+        if (!cachedJwks) cachedJwks = await fetch("/.well-known/jwks.json").then((r) => r.json());
+        data = await verifyInBrowser(parsed, cachedJwks);
+      } catch {
+        // Fallback to server /api/verify for browsers without WebCrypto Ed25519 support
+        const res = await fetch("/api/verify", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ receipt: parsed })
+        });
+        data = await res.json();
+        data.verificationEngine = "server-fallback-api-verify";
+      }
+
       out.textContent = JSON.stringify(data, null, 2);
       if (data.verified) {
         box.className = "verdict-box ok";
         title.textContent = "VALID ED25519 SIGNATURE ✓";
-        msg.textContent = `Signed by ${data.kid} · SHA-256 verified (${data.computedPayloadSha256.slice(0, 16)}…)`;
+        const msTxt = data.verifiedInBrowserMs !== undefined ? ` in ${data.verifiedInBrowserMs}ms (Browser WebCrypto)` : " (via /api/verify)";
+        msg.textContent = `Signed by ${data.kid}${msTxt} · SHA-256 verified (${data.computedPayloadSha256.slice(0, 16)}…)`;
       } else {
         box.className = "verdict-box bad";
         title.textContent = `REJECTED: ${data.reason} ✗`;

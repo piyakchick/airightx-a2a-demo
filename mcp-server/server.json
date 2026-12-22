@@ -2,43 +2,49 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.airightx/mcp-server",
   "title": "AI Right Exchange (airightx.com)",
-  "description": "A2A rights clearinghouse: HTTP 402 gates, MarketBench scores, 409 defense & $0 clearing.",
+  "description": "Fail-closed A2A rights sandbox: HTTP 402 gates, Ed25519 receipts, 409 pinning & 0% fee clearing.",
   "repository": {
     "url": "https://github.com/seoyeongjang/airightx-a2a-demo",
     "source": "github"
   },
-  "version": "0.2.1",
+  "version": "0.2.2",
   "websiteUrl": "https://airightx.com",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@airightx/mcp-server",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
+          "name": "IAE_PUBLIC_BASE_URL",
+          "description": "Public discovery origin (default: https://airightx.com)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "IAE_API_BASE_URL",
-          "description": "AI Right Exchange API base URL (default: https://api.airightx.com)",
+          "description": "Optional private HTTPS tenant API URL for /v1/* routes (not required for public discovery or HTTP 402 probing).",
           "isRequired": false,
           "isSecret": false
         },
         {
           "name": "IAE_TENANT_ID",
-          "description": "Tenant workspace UUID for authenticated operations (not required for public discovery or HTTP 402 probing).",
+          "description": "Optional tenant workspace UUID for private /v1/* operations.",
           "isRequired": false,
           "isSecret": false
         },
         {
           "name": "IAE_BEARER_TOKEN",
-          "description": "Short-lived OIDC JWT or delegated bearer token (never echoed in MCP tool outputs).",
+          "description": "Optional short-lived bearer token for private /v1/* operations (never echoed in outputs).",
           "isRequired": false,
           "isSecret": true
         },
         {
           "name": "IAE_MCP_READ_ONLY",
-          "description": "Set to 'true' to block all audited write tools while preserving read-only discovery, calibration, and reputation tools.",
+          "description": "Defaults to 'true' (fail-closed read-only). Set explicitly to 'false' only when unlocking private /v1/* write tools.",
           "isRequired": false,
           "isSecret": false
         }

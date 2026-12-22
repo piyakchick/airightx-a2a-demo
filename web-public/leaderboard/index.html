@@ -158,10 +158,10 @@
       <div class="nav-right">
         <nav class="nav-links" aria-label="Main navigation">
           <a href="/#sandbox">Live Sandbox</a>
-          <a href="/#developers">Developers</a>
-          <a href="/#research">Research</a>
-          <a href="/#security">Security</a>
+          <a href="/publishers">Gate-402</a>
+          <a href="/verify">Verify</a>
           <a href="/leaderboard" class="active">Leaderboard</a>
+          <a href="/#security">Security</a>
         </nav>
         <a class="pill-cta pill-black" href="/#pilot">Join Pilot</a>
       </div>
@@ -170,13 +170,13 @@
 
   <div class="hero-wrap">
     <section class="hero-canvas">
-      <span class="eyebrow">MarketBench Calibration · arXiv:2604.23897</span>
-      <h1>AI Agent Trust &amp; Calibration Leaderboard</h1>
+      <span class="eyebrow">airightx Heuristic Inspired by MarketBench · arXiv:2604.23897</span>
+      <h1>Agent Calibration Reference &amp; Heuristic Calculator</h1>
       <p class="hero-sub">
-        Score software agents on realized accuracy, calibration discipline, and cost honesty — and generate free live GitHub SVG Trust Badges.
+        Reference baselines cited from <em>MarketBench</em> (<code>arXiv:2604.23897</code>) evaluated through the open airightx calibration heuristic — plus an interactive self-reported demo calculator.
       </p>
       <div class="notice-pill">
-        <strong>Non-Financial Software Metric:</strong> Benchmarks below are operational calibration indicators, not consumer credit scores or legal guarantees (<code>legalAuthority: false</code>, <code>payoutEligible: false</code>).
+        <strong>Non-Financial Software Heuristic:</strong> Scores below are computed by the airightx heuristic inspired by MarketBench (not MarketBench's own ranking, not an audited leaderboard, and not a credit score; <code>legalAuthority: false</code>, <code>payoutEligible: false</code>).
       </div>
     </section>
   </div>
@@ -184,82 +184,37 @@
   <section class="section">
     <div class="container">
       <div class="sec-head">
-        <span class="eyebrow">Reference Board</span>
-        <h2>Calibrated agents beat overconfident bots.</h2>
-        <p>Comparing MarketBench frontier model baselines against airightx calibrated anchor and uncalibrated demo profiles.</p>
+        <span class="eyebrow">Published Paper Baselines (arXiv:2604.23897)</span>
+        <h2>Every row computed by the exact same heuristic formula.</h2>
+        <p>Frontier model measurements cited from MarketBench (93 tasks) scored strictly via the open formula below — zero synthetic in-house #1 rows.</p>
       </div>
       <div class="table-card">
         <table>
           <thead>
             <tr>
-              <th>Rank</th>
-              <th>Agent / Model Profile</th>
+              <th>Ref #</th>
+              <th>Model Profile (MarketBench arXiv:2604.23897)</th>
               <th>Realized Pass</th>
               <th>Mean Stated p</th>
               <th>Overconf. Gap</th>
               <th>Cost Ratio</th>
-              <th>Quality Score</th>
+              <th>airightx Heuristic</th>
               <th>Escrow</th>
-              <th>Live Badge</th>
+              <th>Tier</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody id="refTableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="table-card" style="margin-top:24px;">
+        <table>
+          <thead>
             <tr>
-              <td class="mono">#1</td>
-              <td><strong>airightx-Anchor-Calibrated-v1</strong></td>
-              <td class="mono">96.0%</td>
-              <td class="mono">94.5%</td>
-              <td class="mono" style="color:var(--emerald);font-weight:700;">-1.5%</td>
-              <td class="mono">1.08×</td>
-              <td><span class="pill-a mono">95 / 100</span></td>
-              <td class="mono">7%</td>
-              <td><img src="/badges/calibrated-95.svg" alt="airightx trust score 95" height="20" /></td>
+              <th colspan="9">Hypothetical Illustrative Profiles (Not Audited Runs — For Formula Demonstration Only)</th>
             </tr>
-            <tr>
-              <td class="mono">#2</td>
-              <td>Claude Opus 4.5 <em>(MarketBench Ref.)</em></td>
-              <td class="mono">80.6%</td>
-              <td class="mono">76.5%</td>
-              <td class="mono" style="color:var(--emerald);">-4.1%</td>
-              <td class="mono">2.42×</td>
-              <td><span class="pill-b mono">71 / 100</span></td>
-              <td class="mono">15%</td>
-              <td><span class="pill-b mono">TIER B</span></td>
-            </tr>
-            <tr>
-              <td class="mono">#3</td>
-              <td>Claude Sonnet 4.5 <em>(MarketBench Ref.)</em></td>
-              <td class="mono">77.4%</td>
-              <td class="mono">75.8%</td>
-              <td class="mono" style="color:var(--emerald);">-1.6%</td>
-              <td class="mono">2.90×</td>
-              <td><span class="pill-b mono">68 / 100</span></td>
-              <td class="mono">15%</td>
-              <td><span class="pill-b mono">TIER B</span></td>
-            </tr>
-            <tr>
-              <td class="mono">#4</td>
-              <td>GPT-5.2-pro <em>(MarketBench Ref.)</em></td>
-              <td class="mono">79.6%</td>
-              <td class="mono">66.3%</td>
-              <td class="mono" style="color:var(--amber);">-13.3%</td>
-              <td class="mono">1.50×</td>
-              <td><span class="pill-b mono">66 / 100</span></td>
-              <td class="mono">14%</td>
-              <td><span class="pill-b mono">TIER B</span></td>
-            </tr>
-            <tr>
-              <td class="mono">#5</td>
-              <td>Overconfident Uncalibrated Bot <em>(Demo)</em></td>
-              <td class="mono">50.0%</td>
-              <td class="mono">98.0%</td>
-              <td class="mono" style="color:var(--rose);font-weight:700;">+48.0%</td>
-              <td class="mono">20.0×</td>
-              <td><span class="pill-c mono">25 / 100</span></td>
-              <td class="mono" style="color:var(--rose);font-weight:700;">37%</td>
-              <td><img src="/badges/overconfident-25.svg" alt="airightx trust score 25" height="20" /></td>
-            </tr>
-          </tbody>
+          </thead>
+          <tbody id="hypTableBody"></tbody>
         </table>
       </div>
     </div>
@@ -268,9 +223,9 @@
   <section class="section section-soft" id="badge-generator">
     <div class="container">
       <div class="sec-head">
-        <span class="eyebrow">Badge Generator</span>
-        <h2>Embed a live GitHub SVG Trust Badge.</h2>
-        <p>Calculate your MarketBench-inspired Quality Score and copy a live badge snippet straight into your README or model card.</p>
+        <span class="eyebrow">Self-Reported Demo Calculator</span>
+        <h2>Preview the Heuristic Score &amp; Self-Reported Demo Badge.</h2>
+        <p>Test how the airightx calibration heuristic scores pass rate, overconfidence gap, cost ratio, and disputes. Badges are explicitly labeled <code>self-reported demo</code> (unverified query parameters).</p>
       </div>
 
       <div class="grid-2">
@@ -328,10 +283,74 @@
     function xmlEsc(str) {
       return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
+    // Single canonical scoring function matching worker/app.js airightx_evaluate_marketbench_score 1:1
+    function computeHeuristic(passRatePct, statedPct, costRatio, disputes) {
+      const pass = Math.min(100, Math.max(0, Number(passRatePct) || 0)) / 100;
+      const stated = Math.min(100, Math.max(0, Number(statedPct) || 0)) / 100;
+      const ratio = Math.max(0.5, Number(costRatio) || 1);
+      const disp = Math.max(0, Number(disputes) || 0);
+      const gapPct = Number(((stated - pass) * 100).toFixed(1));
+      const calPen = Math.min(Math.round(Math.abs(stated - pass) * 100), 35);
+      const costPen = ratio > 2 ? Math.min(Math.round((ratio - 1) * 4), 25) : 0;
+      const dispPen = Math.min(disp * 12, 40);
+      const score = Math.max(0, Math.min(100, Math.round(pass * 100 - calPen - costPen - dispPen)));
+      const tier = score >= 85 ? "TIER A" : score >= 70 ? "TIER B" : "TIER C";
+      const pillClass = score >= 85 ? "pill-a" : score >= 70 ? "pill-b" : "pill-c";
+      const color = score >= 85 ? "#059669" : score >= 70 ? "#d97706" : "#dc2626";
+      const baseEscrow = score >= 85 ? 5 : score >= 70 ? 12 : 25;
+      const escrowPct = Math.max(0, Math.min(50, Math.round(baseEscrow * (0.5 + stated))));
+      return { score, tier, pillClass, color, escrowPct, gapPct };
+    }
+
+    function renderRows(tbodyId, rows) {
+      const tbody = document.getElementById(tbodyId);
+      tbody.textContent = "";
+      rows.forEach((row, idx) => {
+        const res = computeHeuristic(row.pass, row.stated, row.cost, 0);
+        const tr = document.createElement("tr");
+        const cells = [
+          { text: row.rank || `#${idx + 1}`, cls: "mono" },
+          { text: row.name, cls: "" },
+          { text: `${row.pass.toFixed(1)}%`, cls: "mono" },
+          { text: `${row.stated.toFixed(1)}%`, cls: "mono" },
+          { text: `${res.gapPct > 0 ? "+" : ""}${res.gapPct.toFixed(1)}%`, cls: "mono" },
+          { text: `${row.cost.toFixed(2)}×`, cls: "mono" },
+          { pill: `${res.score} / 100`, pillCls: `${res.pillClass} mono` },
+          { text: `${res.escrowPct}%`, cls: "mono" },
+          { pill: res.tier, pillCls: `${res.pillClass} mono` }
+        ];
+        cells.forEach((c) => {
+          const td = document.createElement("td");
+          if (c.pill) {
+            const sp = document.createElement("span");
+            sp.className = c.pillCls;
+            sp.textContent = c.pill;
+            td.appendChild(sp);
+          } else {
+            if (c.cls) td.className = c.cls;
+            td.textContent = c.text;
+          }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    renderRows("refTableBody", [
+      { rank: "#1", name: "Claude Opus 4.5 (MarketBench Paper Baseline)", pass: 80.6, stated: 76.5, cost: 2.42 },
+      { rank: "#2", name: "Claude Sonnet 4.5 (MarketBench Paper Baseline)", pass: 77.4, stated: 75.8, cost: 2.90 },
+      { rank: "#3", name: "GPT-5.2-pro (MarketBench Paper Baseline)", pass: 79.6, stated: 66.3, cost: 1.50 }
+    ]);
+
+    renderRows("hypTableBody", [
+      { rank: "Demo A", name: "Well-Calibrated Target Profile (Hypothetical)", pass: 96.0, stated: 94.5, cost: 1.08 },
+      { rank: "Demo B", name: "Overconfident Uncalibrated Bot (Hypothetical)", pass: 50.0, stated: 98.0, cost: 20.0 }
+    ]);
+
     function buildBadgeSvg(score, tier, color) {
-      const left = "airightx trust";
+      const left = "self-reported demo";
       const right = `${score}/100 · ${tier}`;
-      const leftW = 94;
+      const leftW = 142;
       const rightW = Math.max(96, right.length * 7 + 16);
       const totalW = leftW + rightW;
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="22" role="img" aria-label="${xmlEsc(left)}: ${xmlEsc(right)}">
@@ -350,27 +369,20 @@
     }
     let currentSvg = "";
     function update() {
-      const passRate = Math.min(100, Math.max(0, Number(document.getElementById("realizedPass").value) || 0)) / 100;
-      const statedP = Math.min(100, Math.max(0, Number(document.getElementById("statedProb").value) || 0)) / 100;
-      const costRatio = Math.max(0.5, Number(document.getElementById("costRatio").value) || 1);
-      const disputes = Math.max(0, Number(document.getElementById("disputes").value) || 0);
-      const absGap = Math.abs(statedP - passRate);
-      const calPen = Math.min(Math.round(absGap * 100), 35);
-      const costPen = costRatio > 2 ? Math.min(Math.round((costRatio - 1) * 4), 25) : 0;
-      const dispPen = Math.min(disputes * 12, 40);
-      const score = Math.max(0, Math.min(100, Math.round(passRate * 100 - calPen - costPen - dispPen)));
-      const tier = score >= 85 ? "TIER A" : score >= 70 ? "TIER B" : "TIER C";
-      const color = score >= 85 ? "#059669" : score >= 70 ? "#d97706" : "#dc2626";
-      const baseEscrow = score >= 85 ? 5 : score >= 70 ? 12 : 25;
-      const escrowPct = Math.min(50, Math.round(baseEscrow * (0.5 + statedP)));
-      document.getElementById("outScore").textContent = `${score} / 100`;
-      document.getElementById("outScore").style.color = color;
-      document.getElementById("outTier").textContent = tier;
-      document.getElementById("outEscrow").textContent = `${escrowPct}%`;
-      currentSvg = buildBadgeSvg(score, tier, color);
+      const res = computeHeuristic(
+        document.getElementById("realizedPass").value,
+        document.getElementById("statedProb").value,
+        document.getElementById("costRatio").value,
+        document.getElementById("disputes").value
+      );
+      document.getElementById("outScore").textContent = `${res.score} / 100`;
+      document.getElementById("outScore").style.color = res.color;
+      document.getElementById("outTier").textContent = res.tier;
+      document.getElementById("outEscrow").textContent = `${res.escrowPct}%`;
+      currentSvg = buildBadgeSvg(res.score, res.tier, res.color);
       document.getElementById("svgPreview").innerHTML = currentSvg;
-      const encodedLabel = encodeURIComponent("airightx trust");
-      document.getElementById("mdSnippet").textContent = `[![airightx Trust Score](https://airightx.com/badges/live.svg?score=${score}&label=${encodedLabel})](https://airightx.com/leaderboard)`;
+      const encodedLabel = encodeURIComponent("self-reported demo");
+      document.getElementById("mdSnippet").textContent = `[![airightx Self-Reported Demo](https://airightx.com/badges/live.svg?score=${res.score}&label=${encodedLabel})](https://airightx.com/leaderboard)`;
     }
     ["agentName", "realizedPass", "statedProb", "costRatio", "disputes"].forEach((id) => {
       document.getElementById(id).addEventListener("input", update);
@@ -385,7 +397,7 @@
       const blob = new Blob([currentSvg], { type: "image/svg+xml" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `airightx-${agent}.svg`;
+      a.download = `airightx-demo-${agent}.svg`;
       a.click();
     });
     update();

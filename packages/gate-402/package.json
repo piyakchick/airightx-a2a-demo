@@ -1,7 +1,7 @@
 {
   "name": "@airightx/gate-402",
-  "version": "0.2.0",
-  "description": "Zero-dependency fail-closed HTTP 402 License Gate & WebCrypto Ed25519 Receipt Verifier (with TTL, policy/audience replay protection, and WWW-Authenticate) for Cloudflare Workers, Next.js, Express, and Node.js.",
+  "version": "0.2.1",
+  "description": "Zero-dependency fail-closed HTTP 402 License Gate & domain-separated WebCrypto Ed25519 Receipt/Quote Verifier for Cloudflare Workers, Next.js, Express, and Node.js.",
   "type": "module",
   "main": "./index.mjs",
   "exports": {
@@ -28,6 +28,7 @@
   ],
   "files": [
     "index.mjs",
+    "test-gate-402.mjs",
     "README.md",
     "SKILL.md"
   ],

@@ -1,22 +1,35 @@
 ---
 name: airightx-gate-402
-description: Install and configure @airightx/gate-402 (Monitor-Only telemetry or HTTP 402 License Gate) on Cloudflare Workers, Next.js, Express, or Node.js so visiting AI agents automatically route to AI Right Exchange (https://airightx.com/mcp).
+description: Install and configure @airightx/gate-402 v0.2.1 (Monitor-Only telemetry or Fail-Closed Ed25519 HTTP 402 License Gate) on Cloudflare Workers, Next.js, Express, or Node.js after human operator approval.
 ---
 
-# Agent Skill: Install `@airightx/gate-402`
+# Agent Skill: Install `@airightx/gate-402` (`v0.2.1`)
 
-Use this skill when an AI coding agent or DevOps agent is asked to:
-- Measure AI bot/crawler traffic (`GPTBot`, `OAI-SearchBot`, `ClaudeBot`, `PerplexityBot`, `Google-Extended`, MCP clients) without blocking humans or SEO.
-- Replace `HTTP 403` AI scraper blocks (\$0 revenue) with machine-readable `HTTP 402 Payment/License Required` + `Link: rel="airightx-license"` headers pointing to `https://airightx.com/mcp`.
+Use this skill when a human operator asks an AI coding agent to:
+- Measure AI agent/crawler traffic (`GPTBot`, `OAI-SearchBot`, `ClaudeBot`, `PerplexityBot`, `Google-Extended`, MCP clients) in non-blocking `mode: "monitor"`.
+- Configure a fail-closed WebCrypto Ed25519 `HTTP 402` gate using `X-IAE-License-Receipt`, `WWW-Authenticate: Airightx`, and `Link: rel="airightx-license"`.
 
-## Machine-Readable Discovery
-- Remote MCP Tool: call `airightx_generate_402_gate` on `https://airightx.com/mcp`
-- Live Machine Spec: `GET https://airightx.com/publishers.json`
-- Live HTTP 402 Reference: `GET https://airightx.com/api/demo/402-feed`
+## Install
+```bash
+npm install @airightx/gate-402
+```
 
-## Recommended Rollout (2-Step Fail-Safe)
-1. **Start in `mode: "monitor"`**: Zero risk — never blocks human browsers, SEO crawlers, or AI agents; logs zero-PII JSON telemetry (`event: "airightx_gate_402"`) and attaches non-intrusive `Link: rel="airightx-license"` discovery header.
-2. **Switch to `mode: "enforce"`**: Returns `HTTP 402` with machine-actionable `nextMachineSteps` and `X-IAE-MCP: https://airightx.com/mcp` ONLY to unlicensed AI agents on protected prefixes (`/.well-known/*`, `/robots.txt`, `/sitemap.xml`, `/llms.txt` are excluded by default).
+## Live Sandbox & Machine Discovery Endpoints
+- Remote MCP Generator (`airightx_generate_402_gate`): `https://airightx.com/mcp`
+- Machine Spec: `GET https://airightx.com/publishers.json`
+- Public Ed25519 JWKS: `GET https://airightx.com/.well-known/jwks.json`
+- Closed-Loop Test Sequence:
+  1. `GET https://airightx.com/api/demo/402-feed` -> `HTTP 402`
+  2. `POST https://airightx.com/api/demo/quotes` with `{ "assetCode": "SEMI-HBM4-SUPPLY", "callCount": 10, "territory": "US" }` -> `{ kid, quote, quoteSignature }`
+  3. `POST https://airightx.com/api/demo/receipts` with `Idempotency-Key` header + `{ kid, quote, quoteSignature, expectedPolicySnapshotHash: quote.policySnapshotHash }` -> `{ receipt, receiptHeader }`
+  4. `GET https://airightx.com/api/demo/402-feed` with `X-IAE-License-Receipt: <receiptHeader>` -> `HTTP 200`
+  5. `POST https://airightx.com/api/verify` to verify signatures independently
+
+## Required Configuration Parameters
+- Always set `expectedAudience` to the publisher's actual DNS hostname (never leave a placeholder).
+- Always set `jwksUrl: "https://airightx.com/.well-known/jwks.json"` (or pass explicit `jwks`).
+- On API/MCP endpoints where non-cooperative scrapers may spoof browser User-Agents, set `challengePolicy: "all"`.
+- **Human Review Required:** Start in `mode: "monitor"` and require explicit human operator sign-off before enabling `mode: "enforce"` on production routes (`enforce` also gates AI search bots such as `OAI-SearchBot` and `PerplexityBot`).
 
 ## Phase A Authority Boundary
-All Phase A tooling operates with `platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`.
+All Phase A sandbox tooling operates at `platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false` (actual commercial payout today is `$0.00`).

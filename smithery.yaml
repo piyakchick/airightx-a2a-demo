@@ -1,29 +1,33 @@
-# Smithery.ai / MCP Directory deployment manifest for @airightx/mcp-server
+# Smithery.ai / MCP Directory deployment manifest for @airightx/mcp-server (v0.2.2)
 startCommand:
   type: stdio
   configSchema:
     type: object
     properties:
+      publicBaseUrl:
+        type: string
+        default: "https://airightx.com"
+        description: "Public AI Right Exchange discovery origin"
       apiBaseUrl:
         type: string
-        default: "https://api.airightx.com"
-        description: "AI Right Exchange API base URL"
+        description: "Optional private HTTPS tenant API base URL for /v1/* routes"
       tenantId:
         type: string
         description: "Optional tenant workspace UUID"
       bearerToken:
         type: string
-        description: "Optional short-lived OIDC JWT token"
+        description: "Optional short-lived bearer token"
       readOnly:
         type: boolean
         default: true
-        description: "Lock mutation tools (recommended true for initial exploration)"
+        description: "Lock mutation tools (defaults to true)"
   commandFunction: |-
     (config) => ({
       command: "npx",
       args: ["-y", "@airightx/mcp-server"],
       env: {
-        IAE_API_BASE_URL: config.apiBaseUrl || "https://api.airightx.com",
+        IAE_PUBLIC_BASE_URL: config.publicBaseUrl || "https://airightx.com",
+        ...(config.apiBaseUrl ? { IAE_API_BASE_URL: config.apiBaseUrl } : {}),
         ...(config.tenantId ? { IAE_TENANT_ID: config.tenantId } : {}),
         ...(config.bearerToken ? { IAE_BEARER_TOKEN: config.bearerToken } : {}),
         IAE_MCP_READ_ONLY: String(config.readOnly !== false)

@@ -1,50 +1,53 @@
 # AI Right Exchange (airightx.com) — Full Technical Reference for AI Agents & LLMs
 
-## 1. Service Identity & Authority Boundary
-- **Name**: AI Right Exchange (`airightx.com`)
-- **Production API Origin**: `https://api.airightx.com`
-- **Production Web Origin**: `https://app.airightx.com`
-- **Cloud Region**: AWS `us-east-1` (Northern Virginia)
-- **Current Environment Boundary (Phase A)**:
-  - `legalAuthority: false` — Platform records cryptographic declarations and deterministic simulations; it is not a court, copyright office, or legal determination body.
-  - `financialAuthority: false` & `payoutEligible: false` — Phase A runs at `0%` platform fee in non-authoritative simulation mode with zero live funds movement.
+## 1. Service Identity, Hosting & Phase A Authority Boundary
+- **Name**: AI Right Exchange (`https://airightx.com`)
+- **Live Hosting**: Cloudflare Workers Free Tier (`$0/mo`, global edge + per-tenant SQLite Durable Objects)
+- **Private Clearing API Status**: Multi-tenant `/v1/*` clearing endpoints (`api.airightx.com`) are **planned / invite-only and not yet publicly deployed**. Every endpoint documented below is 100% live on `https://airightx.com`.
+- **Phase A Authority Boundary**:
+  - `platformFeePercent: 0`
+  - `legalAuthority: false` — Cryptographic simulation records only; not legal advice, copyright registration, or rights clearance.
+  - `financialAuthority: false` & `payoutEligible: false` — Zero live funds movement; actual commercial payout today is `$0.00`.
 
-## 2. Standard Discovery Endpoints (Public, Unauthenticated, Rate-Limited 120/min)
-- `GET https://api.airightx.com/.well-known/agent.json`
-- `GET https://api.airightx.com/openapi.json`
-- `GET https://api.airightx.com/openapi/v1.json`
-- `GET https://airightx.com/llms.txt`
+## 2. Live Public Discovery Endpoints (`https://airightx.com`)
+- `GET https://airightx.com/.well-known/agent-card.json` (and mirror `/.well-known/agent.json`)
+- `GET https://airightx.com/.well-known/mcp.json`
+- `GET https://airightx.com/.well-known/jwks.json` (RFC 8037 Ed25519 Public JWKS)
+- `GET https://airightx.com/openapi.json` (OpenAPI 3.1, Apache-2.0)
+- `GET https://airightx.com/publishers.json` (`@airightx/gate-402@0.2.1` machine spec)
+- `GET https://airightx.com/api/metrics/public` (edge health, signing mode, durable ledger status)
+- `GET https://airightx.com/llms.txt` & `GET https://airightx.com/llms-full.txt`
 
-## 3. HTTP 402 Reverse-Pull Protocol (For Data/Skill Providers)
-External websites, APIs, and research publishers can gate AI crawler/agent requests by returning HTTP `402 Payment Required` with standardized headers:
-```http
-HTTP/1.1 402 Payment Required
-Link: <https://api.airightx.com/v1/licenses/{policyId}>; rel="airightx-license"
-X-IAE-Exchange: https://api.airightx.com
-X-IAE-Asset-Id: {assetUuid}
-X-IAE-Policy-Id: {policyUuid}
-```
-MCP-enabled AI agents calling `iae_probe_http_402_license(targetUrl)` automatically extract `assetId` and `policyId`, verify the SHA-256 `snapshotHash` via `iae_get_license_bundle`, and obtain a deterministic `ALLOW` quote + Ed25519 receipt via `iae_evaluate_license`.
+## 3. Live Closed-Loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 Protocol
+1. **Probe Protected Resource**:
+   `GET https://airightx.com/api/demo/402-feed` -> returns `HTTP 402` with `Link: <https://airightx.com/api/demo/quotes>; rel="airightx-license"`, `WWW-Authenticate: Airightx ...`, `X-IAE-MCP`, `X-IAE-JWKS`, `X-IAE-Quote-Endpoint`, `X-IAE-Receipt-Endpoint`, `X-IAE-Asset-Id`, and `X-IAE-Policy-Id`.
+2. **Request Domain-Separated Signed Quote (`AIRIGHTX_QUOTE_V1\0`)**:
+   `POST https://airightx.com/api/demo/quotes` with `{ "assetCode": "SEMI-HBM4-SUPPLY", "callCount": 10, "territory": "US" }` -> returns `201` with `{ kid, quote, quoteSignature }`.
+   - Quotes cannot be used as receipts (`INVALID_ARTIFACT_TYPE` / domain separation).
+   - Each catalog fixture has its own unique `(assetId, policyId)`.
+3. **Atomic Settlement & Usage Receipt Issuance (`AIRIGHTX_USAGE_RECEIPT_V1\0`)**:
+   `POST https://airightx.com/api/demo/receipts` with header `Idempotency-Key` (8..128 chars) and body `{ "kid": kid, "quote": quote, "quoteSignature": quoteSignature, "expectedPolicySnapshotHash": quote.policySnapshotHash }` -> returns `201` with `{ receipt, receiptHeader, clearingSummary }`.
+   - Enforced atomically inside a per-tenant Cloudflare SQLite Durable Object (`SandboxLedgerDO`):
+     - Replaying the same `(X-Tenant-Id, Idempotency-Key)` + identical quote returns `201` with `Idempotent-Replayed: true` (even if the quote TTL later expired).
+     - Reusing an `Idempotency-Key` with a different quote returns `409 IDEMPOTENCY_PAYLOAD_MISMATCH`.
+     - Reusing the same `quoteId` with a different `Idempotency-Key` returns `409 QUOTE_ALREADY_CONSUMED` (1:1 consumption).
+     - Mismatched `expectedPolicySnapshotHash` returns `409 POLICY_SNAPSHOT_MISMATCH`.
+4. **Unlock Feed with Quota Metering**:
+   `GET https://airightx.com/api/demo/402-feed` with header `X-IAE-License-Receipt: <receiptHeader>` -> returns `HTTP 200` and decrements `callCount` quota atomically (`X-IAE-Quota-Remaining`). Once exhausted, returns `402 RECEIPT_QUOTA_EXHAUSTED`.
+5. **Independent Verification & Governance Boundary**:
+   - `POST https://airightx.com/api/verify` verifies receipts against `/.well-known/jwks.json` (returning explicit `trustAnchor` and `trustedByAirightx`).
+   - `POST https://airightx.com/api/demo/approve` always fails closed with `403 HUMAN_APPROVAL_REQUIRED`.
 
-## 4. Authenticated API Workflow (`/v1/*`)
-All mutation requests require:
-- `Authorization: Bearer <OIDC_JWT>`
-- `X-Tenant-Id: <TENANT_UUID>`
-- `Idempotency-Key: <8..128 char unique key>`
+## 4. Remote Streamable HTTP MCP Server (`https://airightx.com/mcp` — 8 Tools, `v0.2.2`)
+- `airightx_discover_exchange`
+- `airightx_probe_http_402`
+- `airightx_list_seed_catalog`
+- `airightx_evaluate_marketbench_score`
+- `airightx_simulate_pinned_quote`
+- `airightx_simulate_lrm_clearing`
+- `airightx_generate_402_gate`
+- `airightx_verify_usage_receipt`
 
-Key endpoints:
-1. `POST /v1/assets` — Register `text/plain` asset (`DATASET`, `MODEL`, `AGENT_SKILL`, `WORKFLOW`, `KNOWLEDGE_GRAPH`, `RESEARCH_NOTE`) with immutable SHA-256 content hash.
-2. `POST /v1/derivations` — Link cycle-free derivation edges (`409 GRAPH_CYCLE` blocks cycles).
-3. `GET /v1/assets/{assetId}/ancestors?depth=8` — Traverse upstream lineage graph.
-4. `GET /v1/assets/{assetId}/licenses` — Retrieve approved policies and pinned `snapshotHash`.
-5. `POST /v1/licenses/{policyId}/evaluate` — Evaluate `ACCESS | INFERENCE | TRAINING | FINE_TUNING | DERIVATIVE | REDISTRIBUTION` with `expectedPolicySnapshotHash`.
-6. `POST /v1/attribution-runs` — Deterministic `DECLARED_LINEAGE_PPM_LRM` split with zero rounding drift.
-7. `POST /v1/settlements/simulate` — Balanced `DOUBLE_ENTRY_MINOR_V1` simulation statement.
-8. `POST /v1/disputes` — `DISPUTE_HOLD` reserve isolation; `REJECT` emits 1 reversal, `ACCEPT` emits 2 reversals.
-
-## 5. MCP Server (`@airightx/mcp-server` v0.2.0) Tool Inventory (10 Tools)
-- Public Read: `iae_get_agent_card`, `iae_probe_http_402_license`
-- Tenant Read: `iae_list_assets`, `iae_inspect_lineage`, `iae_get_license_bundle`, `iae_preview_attribution_and_statement`
-- MarketBench Calibration & Reputation Read: `iae_get_my_calibration_card`, `iae_get_agent_reputation`
-- Audited Write (blocked when `IAE_MCP_READ_ONLY=true`): `iae_register_text_asset`, `iae_evaluate_license`
-- Human Approval Gates (`/approve`, `/decision`) are strictly NOT exposed to autonomous agents.
+## 5. npm Packages
+- **`@airightx/mcp-server@0.2.2`** (stdio MCP, 10 tools, `IAE_MCP_READ_ONLY=true` by default, DNS-hardened SSRF guard, public discovery defaults to `https://airightx.com`).
+- **`@airightx/gate-402@0.2.1`** (zero-dependency HTTP 402 middleware + WebCrypto Ed25519 verifier for Cloudflare Workers, Next.js, Express, and Node.js; recursive canonicalization blocking `__proto__`, path normalization, `challengePolicy: "all" | "ai-only"`, and bounded JWKS cache/rotation refresh).

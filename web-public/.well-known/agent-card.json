@@ -2,21 +2,35 @@
   "protocolVersion": "0.3.0",
   "schemaVersion": "1.0.0",
   "name": "AI Right Exchange (airightx.com)",
-  "description": "Tenant-scoped Agent-to-Agent (A2A) rights registry, cycle-free 8-hop provenance lineage graph, deterministic multi-currency license evaluation (USD/KRW/EUR), HTTP 402 crawler-to-buyer gates, Ed25519 receipts, MarketBench Quality Scores, and zero-drift double-entry simulation clearing.",
+  "description": "Cloudflare Workers public sandbox ($0/mo) for Agent-to-Agent (A2A) HTTP 402 license discovery, domain-separated Ed25519 receipts, SQLite Durable Object 1:1 quote consumption & call-count metering, zero-drift BigInt royalty clearing, and Remote Streamable HTTP MCP.",
   "url": "https://airightx.com",
-  "apiBaseUrl": "https://api.airightx.com",
   "documentationUrl": "https://airightx.com/openapi.json",
   "llmsTxtUrl": "https://airightx.com/llms.txt",
+  "llmsFullTxtUrl": "https://airightx.com/llms-full.txt",
   "mcpDiscoveryUrl": "https://airightx.com/.well-known/mcp.json",
   "remoteMcpUrl": "https://airightx.com/mcp",
+  "jwksUrl": "https://airightx.com/.well-known/jwks.json",
   "liveSandbox402Url": "https://airightx.com/api/demo/402-feed",
   "provider": {
     "organization": "AI Right Exchange (airightx.com)",
     "url": "https://airightx.com"
   },
-  "version": "0.2.0",
+  "version": "0.2.2",
+  "additionalInterfaces": [
+    {
+      "transport": "streamable-http",
+      "protocol": "mcp-2025-03-26",
+      "url": "https://airightx.com/mcp"
+    },
+    {
+      "transport": "rest-http-402",
+      "protocol": "openapi-3.1",
+      "url": "https://airightx.com/openapi.json"
+    }
+  ],
   "authorityBoundary": {
-    "environment": "phase-a-private-simulation-pilot",
+    "environment": "phase-a-public-sandbox",
+    "deploymentTier": "Cloudflare Workers Free Tier ($0/mo, SQLite Durable Objects)",
     "platformFeePercent": 0,
     "legalAuthority": false,
     "financialAuthority": false,
@@ -25,48 +39,57 @@
   "capabilities": {
     "streaming": false,
     "pushNotifications": false,
-    "stateTransitionHistory": true,
+    "stateTransitionHistory": false,
+    "durablePerTenantSandboxLedger": true,
     "idempotencyRequiredOnMutations": true,
-    "cryptographicReceipts": "ED25519_SHA256",
+    "cryptographicReceipts": "ED25519_DOMAIN_SEPARATED_V1",
     "http402LicenseDiscovery": true,
-    "mcpServerPackage": "@airightx/mcp-server"
+    "mcpServerPackage": "@airightx/mcp-server@0.2.2",
+    "gate402Package": "@airightx/gate-402@0.2.1"
   },
-  "authentication": {
-    "schemes": [
-      { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
-      { "type": "apiKey", "in": "header", "name": "X-IAE-Signature", "algorithm": "Ed25519" }
-    ]
+  "securitySchemes": {
+    "sandboxPublic": {
+      "type": "open",
+      "description": "Public sandbox endpoints on https://airightx.com require no auth; receipts are signed with domain-separated Ed25519 keys published at /.well-known/jwks.json."
+    }
   },
   "defaultInputModes": ["application/json", "text/plain"],
   "defaultOutputModes": ["application/json"],
   "skills": [
     {
-      "id": "http-402-license-discovery",
-      "name": "HTTP 402 Reverse-Pull License Discovery",
-      "description": "Probe third-party data endpoints returning HTTP 402 Payment Required with Link: rel=\"airightx-license\" headers without leaking credentials.",
-      "tags": ["http-402", "license", "crawler", "discovery"],
-      "endpoints": ["GET https://airightx.com/api/demo/402-feed"]
+      "id": "closed-loop-http-402-sandbox",
+      "name": "Live Closed-Loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 Unlock",
+      "description": "Probe /api/demo/402-feed, mint a domain-separated Ed25519 quote (/api/demo/quotes), settle atomically with Idempotency-Key & 1:1 quote consumption (/api/demo/receipts), and unlock HTTP 200 with callCount quota enforcement.",
+      "tags": ["http-402", "ed25519", "idempotency", "quota", "sandbox"],
+      "endpoints": [
+        "GET https://airightx.com/api/demo/402-feed",
+        "POST https://airightx.com/api/demo/quotes",
+        "POST https://airightx.com/api/demo/receipts",
+        "POST https://airightx.com/api/demo/approve"
+      ]
     },
     {
-      "id": "asset-registry-and-lineage",
-      "name": "Text Asset Registration & 8-Hop Provenance DAG",
-      "description": "Register text-only assets with immutable SHA-256 digests and traverse cycle-free derivation lineage graphs up to 8 hops.",
-      "tags": ["provenance", "lineage", "sha256", "dag"],
-      "endpoints": ["POST /v1/assets", "POST /v1/derivations", "GET /v1/assets/{assetId}/ancestors"]
+      "id": "ed25519-jwks-verification",
+      "name": "WebCrypto Ed25519 Signature & Replay Verification",
+      "description": "Verify domain-separated usage receipts against https://airightx.com/.well-known/jwks.json via POST /api/verify or browser WebCrypto at /verify.",
+      "tags": ["jwks", "ed25519", "verification"],
+      "endpoints": [
+        "GET https://airightx.com/.well-known/jwks.json",
+        "POST https://airightx.com/api/verify",
+        "GET https://airightx.com/api/verify/sample"
+      ]
     },
     {
-      "id": "deterministic-license-evaluation",
-      "name": "Deterministic License Evaluation & SHA-256 Snapshot Pinning",
-      "description": "Evaluate intended AI agent use against pinned SHA-256 license snapshots (HTTP 409 bait-and-switch defense) to receive ALLOW, DENY, or REVIEW_REQUIRED with provisional quotes.",
-      "tags": ["licensing", "quoting", "bait-and-switch-defense", "sha256"],
-      "endpoints": ["GET /v1/assets/{assetId}/licenses", "POST /v1/licenses/{policyId}/evaluate"]
-    },
-    {
-      "id": "marketbench-reputation-and-clearing",
-      "name": "MarketBench Calibration Reputation & Zero-Drift LRM Clearing",
-      "description": "Query overconfidence-penalized MarketBench Quality Scores (arXiv:2604.23897) and compute zero-drift Largest-Remainder multi-hop royalty splits with balanced double-entry simulation statements.",
-      "tags": ["marketbench", "reputation", "settlement", "royalty"],
-      "endpoints": ["GET https://airightx.com/badges/live.svg", "POST /v1/attribution-runs", "POST /v1/settlements/simulate", "POST /v1/disputes"]
+      "id": "remote-mcp-tools",
+      "name": "Zero-Install Remote Streamable HTTP MCP Server (8 Tools)",
+      "description": "Invoke 8 schema-validated read-only MCP tools over JSON-RPC 2.0 at https://airightx.com/mcp, including HTTP 402 probing, BigInt LRM clearing, SHA-256 quote pinning, gate-402 snippet generation, and Ed25519 verification.",
+      "tags": ["mcp", "lrm-clearing", "gate-402", "calibration"],
+      "endpoints": [
+        "POST https://airightx.com/mcp",
+        "GET https://airightx.com/publishers.json",
+        "GET https://airightx.com/api/publishers/estimate",
+        "GET https://airightx.com/api/metrics/public"
+      ]
     }
   ]
 }

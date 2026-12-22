@@ -34,7 +34,7 @@
     "operatingSystem": "Cloud / MCP stdio",
     "url": "https://airightx.com",
     "codeRepository": "https://github.com/seoyeongjang/airightx-a2a-demo",
-    "softwareVersion": "0.2.0",
+    "softwareVersion": "0.2.2",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "description": "Agent-to-Agent (A2A) rights registry, HTTP 402 reverse-pull license discovery, MarketBench Quality Score reputation, and zero-drift double-entry simulation clearing."
   }
@@ -389,7 +389,7 @@
     <section class="hero-canvas" id="hero">
       <div class="hero-badge">
         <span class="dot"></span>
-        <span>Phase A Private Simulation · 0% Platform Fee · AWS us-east-1</span>
+        <span>Phase A Public Sandbox · 0% Platform Fee · Cloudflare Workers ($0/mo)</span>
       </div>
       <h1>The Clearinghouse for Autonomous AI Agent Rights</h1>
       <p class="hero-sub">
@@ -421,25 +421,25 @@
   <section class="section" id="sandbox">
     <div class="container">
       <div class="sec-head">
-        <span class="eyebrow">Live Sandbox</span>
-        <h2>Run a real A2A rights trade in one click.</h2>
+        <span class="eyebrow">Live Closed-Loop Sandbox</span>
+        <h2>Run a Live Phase A Sandbox Flow (Non-Binding)</h2>
         <p>
-          Executes directly in your browser against live <code>/.well-known/agent-card.json</code> and <code>/api/demo/402-feed</code> endpoints with WebCrypto SHA-256 pinning.
+          Executes every step live against <code>/.well-known/agent-card.json</code>, <code>/api/demo/402-feed</code>, <code>/api/demo/quotes</code>, <code>/api/demo/receipts</code> (SQLite Durable Object + Ed25519), and <code>/api/verify</code>.
         </p>
       </div>
 
       <div class="sandbox-card">
         <div class="sandbox-top">
           <div>
-            <h3>6-Step Autonomous Rights Clearing Walkthrough</h3>
-            <p>Verify discovery, HTTP 402 detection, MarketBench scoring, 409 tamper defense, and zero-drift clearing.</p>
+            <h3>6-Step Live Closed-Loop HTTP 402 → Ed25519 Receipt → HTTP 200 Walkthrough</h3>
+            <p>Every step calls a real live endpoint on airightx.com — zero client-side mocked receipts.</p>
           </div>
           <div class="sandbox-actions">
-            <button class="pill-cta pill-black" id="runSimBtn" type="button">▶ Run 6-Step Live Trade</button>
-            <button class="pill-cta pill-danger-soft" id="runBaitBtn" type="button">⚡ Test 409 Price Tamper</button>
+            <button class="pill-cta pill-black" id="runSimBtn" type="button">▶ Run Live 6-Step Closed Loop</button>
+            <button class="pill-cta pill-danger-soft" id="runBaitBtn" type="button">⚡ Test Live HTTP 409 Pinning</button>
           </div>
         </div>
-        <div class="terminal" id="simOutput">Click "▶ Run 6-Step Live Trade" to execute a real-time walkthrough against airightx.com's live discovery &amp; HTTP 402 endpoints...</div>
+        <div class="terminal" id="simOutput" role="status" aria-live="polite">Click "▶ Run Live 6-Step Closed Loop" to execute real HTTP 402, Ed25519 quote/receipt signing, SQLite DO idempotency, and HTTP 200 unlock against https://airightx.com...</div>
       </div>
     </div>
   </section>
@@ -458,9 +458,9 @@
       <div class="grid-2">
         <div class="bento">
           <div>
-            <span class="bento-label">MCP Server v0.2.0 · 10 Fail-Closed Tools</span>
-            <h3>One-Line MCP Configuration</h3>
-            <p style="margin-top:6px;">Read-only by default with strict HTTPS SSRF protection and zero credential forwarding.</p>
+            <span class="bento-label">MCP Server v0.2.2 · 10 Fail-Closed Tools</span>
+            <h3>One-Line MCP Configuration (stdio)</h3>
+            <p style="margin-top:6px;">Read-only by default (<code>IAE_MCP_READ_ONLY=true</code>) with DNS-hardened SSRF protection and live public discovery on <code>https://airightx.com</code>.</p>
           </div>
           <pre class="code-box">{
   "mcpServers": {
@@ -468,7 +468,7 @@
       "command": "npx",
       "args": ["-y", "@airightx/mcp-server"],
       "env": {
-        "IAE_API_BASE_URL": "https://api.airightx.com",
+        "IAE_PUBLIC_BASE_URL": "https://airightx.com",
         "IAE_MCP_READ_ONLY": "true"
       }
     }
@@ -492,8 +492,8 @@ https://airightx.com/mcp
 # Probe real HTTP 402 license headers right now:
 curl -i https://airightx.com/api/demo/402-feed</pre>
           <div class="bento-foot">
-            <img src="/badges/live.svg?score=95" alt="airightx live trust badge 95" height="22" />
-            <a class="link-arrow" href="/mcp">Inspect /mcp Endpoint ↗</a>
+            <a class="link-arrow" href="/verify">Verify Ed25519 Receipt ↗</a>
+            <a class="link-arrow" href="/mcp">Inspect /mcp (8 Tools) ↗</a>
           </div>
         </div>
       </div>
@@ -501,8 +501,8 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
       <div class="protocol-strip">
         <span>Machine-Readable Discovery</span>
         <div class="proto-links">
-          <a class="proto-chip" href="/mcp">/mcp (Remote MCP)</a>
-          <a class="proto-chip" href="https://glama.ai/mcp/connectors/com.airightx/ai-right-exchange-airightxcom" target="_blank" rel="noopener">Glama MCP Connector ↗</a>
+          <a class="proto-chip" href="/mcp">/mcp (Remote MCP · 8 Tools)</a>
+          <a class="proto-chip" href="https://glama.ai/mcp/connectors/com.airightx/mcp-server" target="_blank" rel="noopener">Glama MCP Connector ↗</a>
           <a class="proto-chip" href="https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">Glama MCP Server ↗</a>
           <a class="proto-chip" href="https://registry.modelcontextprotocol.io/v0/servers?search=airightx" target="_blank" rel="noopener">Official MCP Registry ↗</a>
           <a class="proto-chip" href="/.well-known/agent-card.json">/.well-known/agent-card.json</a>
@@ -563,26 +563,26 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
 
       <div class="catalog-box">
         <div class="catalog-head">
-          <h3>Phase A Seed Anchor Asset Catalog (Preview)</h3>
+          <h3>Phase A Synthetic Sandbox Catalog Fixtures (Non-Binding)</h3>
           <a class="link-arrow" href="/assets/airightx-architecture-en.png" target="_blank" rel="noopener">View System Architecture Infographic ↗</a>
         </div>
         <table>
           <thead>
             <tr>
-              <th>Code</th>
-              <th>Asset / Skill</th>
+              <th>Fixture Code</th>
+              <th>Synthetic Asset / Skill Fixture</th>
               <th>Type</th>
-              <th>Provisional Quote</th>
-              <th>Quality Score</th>
+              <th>Sandbox Quote Formula</th>
+              <th>Isolated Policy UUID</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td><code>KR-AI-ACT-2026</code></td><td>Korea AI Basic Act Compliance Ruleset</td><td>DATASET</td><td>$2.00 + $0.10/call</td><td><span class="score-pill">94 / 100</span></td></tr>
-            <tr><td><code>SEMI-HBM4-SUPPLY</code></td><td>2026 Global HBM4 &amp; CoWoS Lead-Time Dataset</td><td>DATASET</td><td>$5.00 + $0.25/call</td><td><span class="score-pill">95 / 100</span></td></tr>
-            <tr><td><code>EU-AI-ACT-GPAI-MAP</code></td><td>EU AI Act GPAI &amp; Copyright TDM Opt-Out Graph</td><td>KNOWLEDGE_GRAPH</td><td>€3.00 + €0.15/call</td><td><span class="score-pill">91 / 100</span></td></tr>
-            <tr><td><code>SEC-TRIVY-ALPINE-FIX</code></td><td>Zero-CVE Alpine &amp; Node 24 Hardening Skill</td><td>AGENT_SKILL</td><td>$1.00 + $0.05/call</td><td><span class="score-pill">96 / 100</span></td></tr>
-            <tr><td><code>MB-CALIBRATION-PRIORS</code></td><td>MarketBench LLM Calibration &amp; Cost Priors</td><td>DATASET</td><td>$1.50 + $0.05/call</td><td><span class="score-pill">92 / 100</span></td></tr>
-            <tr><td><code>A2A-HTTP402-MIDDLEWARE</code></td><td>Cloudflare Workers HTTP 402 License Gate</td><td>WORKFLOW</td><td>FREE ($0.00)</td><td><span class="score-pill">97 / 100</span></td></tr>
+            <tr><td><code>KR-AI-ACT-2026</code></td><td>Korea AI Basic Act Compliance Ruleset (Fixture)</td><td>DATASET</td><td>$2.00 + $0.10/call</td><td><code>22222222-...2220</code></td></tr>
+            <tr><td><code>SEMI-HBM4-SUPPLY</code></td><td>2026 Global HBM4 &amp; CoWoS Lead-Time Dataset (Live 402 Feed)</td><td>DATASET</td><td>$5.00 + $0.25/call</td><td><code>22222222-...2222</code></td></tr>
+            <tr><td><code>EU-AI-ACT-GPAI-MAP</code></td><td>EU AI Act GPAI &amp; Copyright TDM Opt-Out Graph (Fixture)</td><td>KNOWLEDGE_GRAPH</td><td>€3.00 + €0.15/call</td><td><code>22222222-...2223</code></td></tr>
+            <tr><td><code>SEC-TRIVY-ALPINE-FIX</code></td><td>Zero-CVE Alpine &amp; Node 24 Hardening Skill (Fixture)</td><td>AGENT_SKILL</td><td>$1.00 + $0.05/call</td><td><code>22222222-...2224</code></td></tr>
+            <tr><td><code>MB-CALIBRATION-PRIORS</code></td><td>MarketBench Calibration Priors (Fixture)</td><td>DATASET</td><td>$1.50 + $0.05/call</td><td><code>22222222-...2225</code></td></tr>
+            <tr><td><code>A2A-HTTP402-MIDDLEWARE</code></td><td>Cloudflare Workers HTTP 402 Gate Workflow (Free Fixture)</td><td>WORKFLOW</td><td>FREE ($0.00)</td><td><code>22222222-...2226</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -603,7 +603,7 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
       <div class="dark-cta-row">
         <a class="pill-cta pill-white" href="#pilot">Request Phase A Pilot</a>
         <a class="pill-cta pill-outline-dark" href="/.well-known/agent-card.json">Agent Card Spec ↗</a>
-        <a class="pill-cta pill-outline-dark" href="https://github.com/seoyeongjang/airightx-a2a-demo/releases/tag/v0.2.0" target="_blank" rel="noopener">Release v0.2.0 ↗</a>
+        <a class="pill-cta pill-outline-dark" href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub Source (v0.2.2) ↗</a>
       </div>
 
       <div class="grid-3">
@@ -652,8 +652,8 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
         </div>
         <div class="faq-list">
           <details>
-            <summary>What is the Phase A Private Simulation Pilot?</summary>
-            <p>Phase A is an invite-only deterministic clearing and receipt simulation hosted in AWS US East (<code>us-east-1</code>). It lets AI agent builders, data publishers, and compliance teams verify end-to-end A2A rights flows at 0% platform fee before live funds movement is enabled.</p>
+            <summary>What is the Phase A Public Sandbox?</summary>
+            <p>Phase A is a live public protocol sandbox hosted on Cloudflare Workers Free Tier (<code>$0/mo</code>) with SQLite Durable Objects. It lets AI agent builders and publishers test closed-loop HTTP 402 discovery, domain-separated Ed25519 receipts, 1:1 quote consumption, and zero-drift BigInt clearing at 0% platform fee before any private multi-tenant clearing API is deployed.</p>
           </details>
           <details>
             <summary>How does HTTP 402 work with AI crawlers and MCP agents?</summary>
@@ -685,7 +685,7 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
             <option value="Data / Skill Provider (HTTP 402)">Data / Skill Provider (HTTP 402)</option>
             <option value="Enterprise Compliance / Legal">Enterprise Compliance / Legal</option>
           </select>
-          <input id="pilotOrg" type="text" placeholder="Project name or GitHub URL" style="min-width:240px;" />
+          <input id="pilotOrg" type="text" aria-label="Project name or GitHub URL" placeholder="Project name or GitHub URL" style="min-width:240px;" />
           <button class="pill-cta pill-black" id="waitlistBtn" type="button">Request Invite →</button>
         </div>
       </div>
@@ -699,8 +699,8 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
             <span>AI right</span>
           </a>
           <p>
-            AI Right Exchange (airightx.com) · AWS US East (us-east-1) · Pilot inquiries: jangseo37@gmail.com.
-            Simulation statements carry explicit non-authoritative boundaries.
+            AI Right Exchange (https://airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Contact: jangseo37@gmail.com.
+            All Phase A endpoints carry explicit non-authoritative boundaries (payoutEligible: false).
           </p>
         </div>
         <div class="footer-cols">
@@ -763,7 +763,7 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
             airightx: {
               command: "npx",
               args: ["-y", "@airightx/mcp-server"],
-              env: { IAE_API_BASE_URL: "https://api.airightx.com", IAE_MCP_READ_ONLY: "true" }
+              env: { IAE_PUBLIC_BASE_URL: "https://airightx.com", IAE_MCP_READ_ONLY: "true" }
             }
           }
         }, null, 2);
@@ -777,53 +777,98 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
       });
     }
 
-    // 3. Interactive Live 6-Step A2A Browser Simulator
+    // 3. Interactive Live 6-Step Closed-Loop Sandbox (100% Real Server Calls, Zero innerHTML Sinks)
     const out = document.getElementById("simOutput");
-    async function sha256Hex(str) {
-      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
-      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    function appendLine(text, cls = "") {
+      if (cls) {
+        const span = document.createElement("span");
+        span.className = cls;
+        span.textContent = text;
+        out.appendChild(span);
+      } else {
+        out.appendChild(document.createTextNode(text));
+      }
+      out.appendChild(document.createTextNode("\n"));
     }
 
     async function runSimulation(tamperPrice) {
-      out.innerHTML = `<span class="hi">Starting live browser A2A simulation against https://airightx.com...</span>\n`;
-      const append = (line) => { out.innerHTML += line + "\n"; };
+      out.textContent = "";
+      appendLine("Starting live 6-step closed-loop run against https://airightx.com (zero mocked steps)...", "hi");
 
       try {
+        // Step 1: Live A2A v0.3 Agent Card
         const cardRes = await fetch("/.well-known/agent-card.json");
         const card = await cardRes.json();
-        append(`<span class="ok">[1/6] LIVE Discovery</span> : GET /.well-known/agent-card.json → HTTP ${cardRes.status} (${card.skills.length} skills, payoutEligible=${card.authorityBoundary.payoutEligible})`);
+        appendLine(`[1/6] LIVE Discovery  : GET /.well-known/agent-card.json -> HTTP ${cardRes.status} (v${card.version}, payoutEligible=${card.authorityBoundary.payoutEligible})`, "ok");
 
+        // Step 2: Live HTTP 402 Challenge
         const fRes = await fetch("/api/demo/402-feed");
         const fBody = await fRes.json();
         const linkHdr = fRes.headers.get("link") || "";
-        append(`<span class="warn">[2/6] LIVE HTTP 402</span>  : GET /api/demo/402-feed → HTTP ${fRes.status} | policyId=${fBody.policyId}`);
-        if (linkHdr) append(`                     Link: ${linkHdr.replace(/</g, "&lt;").replace(/>/g, "&gt;")}`);
+        appendLine(`[2/6] LIVE HTTP 402   : GET /api/demo/402-feed -> HTTP ${fRes.status} | asset=${fBody.assetCode} | policyId=${fBody.policyId}`, "warn");
+        if (linkHdr) appendLine(`                        Link: ${linkHdr}`);
 
-        append(`<span class="ok">[3/6] MarketBench</span>    : Seller-Calibrated-Alpha (Score 95/100, Escrow 7%) beats Overconfident-Beta (Score 25/100, Escrow 37%)`);
+        // Step 3: Live Domain-Separated Ed25519 Signed Quote
+        const tenantId = `web-sandbox-${crypto.randomUUID().slice(0, 8)}`;
+        const qRes = await fetch("/api/demo/quotes", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-tenant-id": tenantId },
+          body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 10, territory: "US" })
+        });
+        const qBody = await qRes.json();
+        if (!qRes.ok) throw new Error(`Quote failed: HTTP ${qRes.status} ${qBody.error || ""}`);
+        appendLine(`[3/6] LIVE Ed25519 Quote: POST /api/demo/quotes -> HTTP ${qRes.status} | quoteId=${qBody.quote.quoteId} | total=${qBody.quote.totalMinorUnits} minor | hash=${qBody.quote.policySnapshotHash.slice(0, 20)}...`, "ok");
 
-        const pinnedPolicy = JSON.stringify({ policyId: fBody.policyId, currency: "USD", accessFeeMinor: 500, callFeeMinor: 25, territory: "US" });
-        const expectedHash = await sha256Hex(pinnedPolicy);
-        const livePolicy = tamperPrice
-          ? JSON.stringify({ policyId: fBody.policyId, currency: "USD", accessFeeMinor: 50000, callFeeMinor: 2500, territory: "US" })
-          : pinnedPolicy;
-        const actualHash = await sha256Hex(livePolicy);
+        // Step 4: Live Atomic Settlement & SHA-256 Pinning Check (or Real Server HTTP 409!)
+        const idemKey = `web-idem-${crypto.randomUUID()}`;
+        const submittedHash = tamperPrice ? "0".repeat(64) : qBody.quote.policySnapshotHash;
+        const rRes = await fetch("/api/demo/receipts", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "idempotency-key": idemKey,
+            "x-tenant-id": tenantId
+          },
+          body: JSON.stringify({
+            kid: qBody.kid,
+            quote: qBody.quote,
+            quoteSignature: qBody.quoteSignature,
+            expectedPolicySnapshotHash: submittedHash
+          })
+        });
+        const rBody = await rRes.json();
 
-        if (expectedHash !== actualHash) {
-          append(`<span class="err">[4/6] BAIT-AND-SWITCH BLOCKED (HTTP 409 CONFLICT)!</span>`);
-          append(`      Expected snapshotHash : ${expectedHash.slice(0, 24)}... ($7.50)`);
-          append(`      Seller mutated to     : ${actualHash.slice(0, 24)}... ($750.00 — 100x hike!)`);
-          append(`<span class="ok">✓ Trade aborted safely BEFORE any spend or receipt issuance.</span>`);
+        if (rRes.status === 409) {
+          appendLine(`[4/6] LIVE HTTP 409 CONFLICT: ${rBody.error} — ${rBody.message}`, "err");
+          appendLine(`      Submitted hash : ${submittedHash.slice(0, 24)}...`);
+          appendLine(`      Live hash      : ${String(rBody.livePolicySnapshotHash || "").slice(0, 24)}...`);
+          appendLine("✓ Server aborted settlement fail-closed BEFORE minting any receipt.", "ok");
           return;
         }
-        append(`<span class="ok">[4/6] Quote &amp; Pin</span>    : ALLOW $7.50 USD (750 minor) | SHA-256 snapshot=${expectedHash.slice(0, 20)}... MATCHED`);
+        if (!rRes.ok) throw new Error(`Receipt failed: HTTP ${rRes.status} ${rBody.error || ""}`);
+        appendLine(`[4/6] LIVE Ed25519 Receipt: POST /api/demo/receipts -> HTTP ${rRes.status} | receiptId=${rBody.receipt.payload.receiptId} | ledger=${rBody.durableLedgerMode}`, "ok");
 
-        const receiptHash = await sha256Hex(expectedHash + "|US|10calls|750");
-        append(`<span class="ok">[5/6] Usage Receipt</span>  : Ed25519/SHA-256 digest=${receiptHash.slice(0, 24)}... (Non-authoritative simulation)`);
+        // Step 5: Unlock /api/demo/402-feed with Real Receipt & Quota Metering
+        const uRes = await fetch("/api/demo/402-feed", {
+          headers: { "x-iae-license-receipt": rBody.receiptHeader }
+        });
+        const uBody = await uRes.json();
+        if (!uRes.ok) throw new Error(`Unlock failed: HTTP ${uRes.status} ${uBody.error || ""}`);
+        appendLine(`[5/6] LIVE HTTP 200 Unlock: GET /api/demo/402-feed -> HTTP ${uRes.status} | quota=${uBody.quotaMetering.usedCalls}/${uBody.quotaMetering.maxCalls} calls | records=${uBody.dataset.records.length}`, "ok");
 
-        append(`<span class="ok">[6/6] LRM Clearing</span>   : DEBIT 750 == CREDIT 750 (drift $0.00) → Parent Corpus $3.00 (40%) + Derived Analyst $4.50 (60%)`);
-        append(`\n<span class="hi">ALL 6/6 STEPS VERIFIED LIVE (Phase A platformFee=0%, legalAuthority=false, payoutEligible=false).</span>`);
+        // Step 6: Independent /api/verify + Real BigInt LRM Clearing Summary
+        const vRes = await fetch("/api/verify", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ receipt: rBody.receipt, expectedAudience: "airightx.com" })
+        });
+        const vBody = await vRes.json();
+        const clr = rBody.clearingSummary;
+        const splitsText = clr.allocations.map((a) => `${a.beneficiaryId}=${a.allocatedMinorUnits} (${a.weightPercent}%)`).join(" + ");
+        appendLine(`[6/6] LIVE Verify & LRM : verified=${vBody.verified} (trustAnchor=${vBody.trustAnchor}) | DEBIT ${clr.debitMinorUnits} == CREDIT ${clr.creditMinorUnits} (drift ${clr.roundingDriftMinorUnits}) -> ${splitsText}`, "ok");
+        appendLine("\nALL 6/6 LIVE SERVER STEPS VERIFIED (Phase A platformFee=0%, legalAuthority=false, payoutEligible=false).", "hi");
       } catch (err) {
-        append(`<span class="err">Simulation error: ${String(err)}</span>`);
+        appendLine(`Simulation error: ${String(err?.message || err)}`, "err");
       }
     }
 
