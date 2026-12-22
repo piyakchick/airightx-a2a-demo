@@ -2,14 +2,21 @@
  * Cloudflare Worker for https://airightx.com (Free Tier — $0/mo)
  *
  * Routes:
- *   0. GET /api/metrics/public                       -> Live telemetry schema & public registry health
+ *   0. GET /api/metrics/public                          -> Live telemetry schema & public registry health
  *   0b. GET /publishers.json & /api/publishers/estimate -> Machine-readable @airightx/gate-402 spec & AI bot revenue estimator
- *   1. POST/GET/DELETE/OPTIONS /mcp                  -> Live Remote Streamable HTTP MCP Server (7 fail-closed tools)
- *   2. GET /badges/live.svg?score=95&label=...       -> Live dynamic MarketBench SVG Trust Badge
- *   3. GET /api/demo/402-feed                        -> Live public HTTP 402 Payment/License Required sandbox endpoint
- *   4. Everything else                               -> Static assets in ./web-public
+ *   0c. GET /.well-known/jwks.json & POST /api/verify   -> Real WebCrypto Ed25519 Public JWKS & Usage Receipt Verifier
+ *   1. POST/GET/DELETE/OPTIONS /mcp                     -> Live Remote Streamable HTTP MCP Server (8 fail-closed tools)
+ *   2. GET /badges/live.svg?score=95&label=...          -> Live dynamic MarketBench SVG Trust Badge
+ *   3. GET /api/demo/402-feed                           -> Live public HTTP 402 Payment/License Required sandbox endpoint
+ *   4. Everything else                                  -> Static assets in ./web-public
  */
-import { estimateMissedAgentRevenue, generateGateSnippet } from "../packages/gate-402/index.mjs";
+import {
+  AIRIGHTX_PHASE_A_GOLDEN_RECEIPT,
+  AIRIGHTX_PHASE_A_PUBLIC_JWKS,
+  estimateMissedAgentRevenue,
+  generateGateSnippet,
+  verifyAirightxReceiptSignature
+} from "../packages/gate-402/index.mjs";
 
 const PHASE_A_BOUNDARY = Object.freeze({
   environment: "phase-a-public-sandbox",
@@ -183,6 +190,30 @@ const MCP_TOOLS = Object.freeze([
       additionalProperties: false
     },
     annotations: { title: "Generate HTTP 402 Gate Middleware and Bot Revenue Estimate", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_verify_usage_receipt",
+    title: "Verify Ed25519 Cryptographic Usage Receipt",
+    description: "Cryptographically verify an AI Right Exchange Ed25519 usage receipt against https://airightx.com/.well-known/jwks.json (or a caller-supplied OKP Ed25519 JWK) via WebCrypto. Omit receipt to verify the live Phase A golden sample receipt.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        receipt: {
+          type: "object",
+          description: "Optional signed receipt object { kid, alg, payload, payloadSha256, signature }. Defaults to the live Phase A golden sample receipt."
+        },
+        publicJwk: {
+          type: "object",
+          description: "Optional OKP Ed25519 public JWK { kty: 'OKP', crv: 'Ed25519', x: '...' }. Defaults to https://airightx.com/.well-known/jwks.json."
+        },
+        simulateTamper: {
+          type: "boolean",
+          description: "If true on the default sample receipt, mutates totalMinorUnits (750 -> 0) to demonstrate fail-closed Ed25519 tamper rejection."
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: { title: "Verify Ed25519 Cryptographic Usage Receipt", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }
 ]);
 
@@ -558,6 +589,31 @@ async function executeMcpTool(name, args = {}) {
     };
   }
 
+  if (name === "airightx_verify_usage_receipt") {
+    let targetReceipt = args.receipt && typeof args.receipt === "object"
+      ? args.receipt
+      : AIRIGHTX_PHASE_A_GOLDEN_RECEIPT;
+    if (!args.receipt && args.simulateTamper) {
+      targetReceipt = {
+        ...AIRIGHTX_PHASE_A_GOLDEN_RECEIPT,
+        payload: { ...AIRIGHTX_PHASE_A_GOLDEN_RECEIPT.payload, totalMinorUnits: 0 },
+        payloadSha256: undefined
+      };
+    }
+    const jwksOrKey = args.publicJwk && typeof args.publicJwk === "object"
+      ? args.publicJwk
+      : AIRIGHTX_PHASE_A_PUBLIC_JWKS;
+    const verification = await verifyAirightxReceiptSignature(targetReceipt, jwksOrKey);
+    return {
+      ok: true,
+      result: {
+        jwksEndpoint: "https://airightx.com/.well-known/jwks.json",
+        verifierUiUrl: "https://airightx.com/verify",
+        ...verification
+      }
+    };
+  }
+
   return { ok: false, result: { error: `Unknown tool: ${name}` } };
 }
 
@@ -808,6 +864,84 @@ export default {
           "cache-control": "public, max-age=60",
           "x-content-type-options": "nosniff"
         }
+      });
+    }
+
+    // 0c. Public Ed25519 JWKS Trust Anchor (/.well-known/jwks.json) & Live Receipt Verifier (/api/verify)
+    if (request.method === "GET" && url.pathname === "/.well-known/jwks.json") {
+      logAgentTelemetry(request, "/.well-known/jwks.json", 200);
+      return new Response(
+        JSON.stringify(
+          {
+            issuer: "https://airightx.com",
+            environment: "phase-a-public-sandbox",
+            keys: AIRIGHTX_PHASE_A_PUBLIC_JWKS.keys,
+            verifierEndpoint: "https://airightx.com/api/verify",
+            sampleReceiptEndpoint: "https://airightx.com/api/verify/sample",
+            authorityBoundary: PHASE_A_BOUNDARY
+          },
+          null,
+          2
+        ),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/jwk-set+json; charset=utf-8",
+            "access-control-allow-origin": "*",
+            "cache-control": "public, max-age=300",
+            "x-content-type-options": "nosniff"
+          }
+        }
+      );
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/verify/sample") {
+      logAgentTelemetry(request, "/api/verify/sample", 200);
+      return new Response(JSON.stringify(AIRIGHTX_PHASE_A_GOLDEN_RECEIPT, null, 2), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+          "cache-control": "public, max-age=300",
+          "x-content-type-options": "nosniff"
+        }
+      });
+    }
+
+    if (url.pathname === "/api/verify") {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+      }
+      if (request.method === "POST") {
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          logAgentTelemetry(request, "/api/verify", 400);
+          return new Response(
+            JSON.stringify({ verified: false, reason: "INVALID_JSON", message: "Request body must be valid JSON." }),
+            { status: 400, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+          );
+        }
+        const receipt = body && typeof body === "object" && "receipt" in body ? body.receipt : body;
+        const jwksOrKey = body && typeof body === "object" && body.publicJwk ? body.publicJwk : AIRIGHTX_PHASE_A_PUBLIC_JWKS;
+        const result = await verifyAirightxReceiptSignature(receipt, jwksOrKey);
+        logAgentTelemetry(request, "/api/verify", 200, { verified: result.verified, reason: result.reason });
+        return new Response(
+          JSON.stringify({ jwksEndpoint: "https://airightx.com/.well-known/jwks.json", ...result }, null, 2),
+          {
+            status: 200,
+            headers: {
+              ...MCP_CORS_HEADERS,
+              "content-type": "application/json; charset=utf-8",
+              "cache-control": "no-store"
+            }
+          }
+        );
+      }
+      return new Response(JSON.stringify({ error: "METHOD_NOT_ALLOWED", hint: "POST signed receipt JSON to /api/verify or GET /api/verify/sample" }), {
+        status: 405,
+        headers: { ...MCP_CORS_HEADERS, allow: "POST, OPTIONS", "content-type": "application/json; charset=utf-8" }
       });
     }
 

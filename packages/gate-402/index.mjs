@@ -21,6 +21,185 @@ export const PHASE_A_BOUNDARY = Object.freeze({
   payoutEligible: false
 });
 
+export const AIRIGHTX_PHASE_A_PUBLIC_JWKS = Object.freeze({
+  keys: [
+    Object.freeze({
+      kty: "OKP",
+      crv: "Ed25519",
+      alg: "EdDSA",
+      use: "sig",
+      kid: "airightx-phase-a-sandbox-ed25519-v1",
+      x: "lZu4EvDrmHGDW69cxiKQ8_KYBtxAm8W2ObpliTB6w14"
+    })
+  ]
+});
+
+export const AIRIGHTX_PHASE_A_GOLDEN_RECEIPT = Object.freeze({
+  kid: "airightx-phase-a-sandbox-ed25519-v1",
+  alg: "EdDSA",
+  payload: Object.freeze({
+    assetCode: "SEMI-HBM4-SUPPLY",
+    assetId: "11111111-1111-4111-8111-111111111111",
+    buyerAgentId: "agent-alpha-research-01",
+    callCount: 10,
+    currency: "USD",
+    environment: "phase-a-public-sandbox",
+    financialAuthority: false,
+    intendedUseType: "INFERENCE",
+    issuedAt: "2026-12-23T00:55:00.000Z",
+    issuer: "https://airightx.com",
+    legalAuthority: false,
+    lineageHops: 2,
+    payoutEligible: false,
+    platformFeeMinorUnits: 0,
+    policyId: "22222222-2222-4222-8222-222222222222",
+    policySnapshotHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    receiptId: "rcpt-phase-a-20261223-hbm4-0001",
+    receiptVersion: "AIRIGHTX_USAGE_RECEIPT_V1",
+    roundingDriftMinorUnits: 0,
+    territory: "US",
+    totalMinorUnits: 750
+  }),
+  payloadSha256: "95f99b412f058097f1396fc88aebd89c39baa61ed7c566d5fc4084478ac3e5e1",
+  signature: "NR_hJuPpU70iRBOKFZEknIrR_YcdHDe7NmKalLtW5qF_E8yfsa3gnPfKV2hI6rDZr00a_1JBGCHyYOzn44eiCA"
+});
+
+function base64UrlToUint8Array(b64u) {
+  const clean = String(b64u || "").replace(/-/gu, "+").replace(/_/gu, "/");
+  const pad = clean.length % 4 === 0 ? "" : "=".repeat(4 - (clean.length % 4));
+  const bin = atob(clean + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export function canonicalizeReceiptPayload(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("INVALID_PAYLOAD: receipt.payload must be a plain JSON object.");
+  }
+  const sorted = {};
+  for (const key of Object.keys(payload).sort()) {
+    sorted[key] = payload[key];
+  }
+  return JSON.stringify(sorted);
+}
+
+async function sha256HexBytes(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Cryptographically verify an AI Right Exchange Ed25519 Usage Receipt using WebCrypto (zero dependencies).
+ * Works identically on Cloudflare Workers, Node 20+, Deno, Bun, and modern browsers.
+ */
+export async function verifyAirightxReceiptSignature(receipt, jwksOrJwk = AIRIGHTX_PHASE_A_PUBLIC_JWKS) {
+  if (!receipt || typeof receipt !== "object" || !receipt.payload || typeof receipt.signature !== "string") {
+    return {
+      verified: false,
+      reason: "MALFORMED_RECEIPT",
+      message: "Receipt must include payload object and base64url Ed25519 signature.",
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+
+  let canonicalJson;
+  try {
+    canonicalJson = canonicalizeReceiptPayload(receipt.payload);
+  } catch (err) {
+    return { verified: false, reason: "INVALID_PAYLOAD", message: String(err?.message || err), authorityBoundary: PHASE_A_BOUNDARY };
+  }
+
+  const payloadBytes = new TextEncoder().encode(canonicalJson);
+  const computedPayloadSha256 = await sha256HexBytes(payloadBytes);
+
+  if (receipt.payloadSha256 && receipt.payloadSha256 !== computedPayloadSha256) {
+    return {
+      verified: false,
+      reason: "PAYLOAD_SHA256_MISMATCH",
+      message: "Canonical payload digest does not match receipt.payloadSha256 (payload mutated).",
+      expectedPayloadSha256: receipt.payloadSha256,
+      computedPayloadSha256,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+
+  const keys = Array.isArray(jwksOrJwk?.keys) ? jwksOrJwk.keys : [jwksOrJwk];
+  const targetKid = receipt.kid || "airightx-phase-a-sandbox-ed25519-v1";
+  const jwk = keys.find((k) => k && k.kty === "OKP" && k.crv === "Ed25519" && (!targetKid || k.kid === targetKid)) || keys[0];
+  if (!jwk || jwk.kty !== "OKP" || jwk.crv !== "Ed25519" || !jwk.x) {
+    return {
+      verified: false,
+      reason: "UNKNOWN_SIGNING_KEY",
+      message: `No matching Ed25519 public JWK found for kid='${targetKid}'.`,
+      computedPayloadSha256,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+
+  let sigBytes;
+  try {
+    sigBytes = base64UrlToUint8Array(receipt.signature);
+    if (sigBytes.length !== 64) {
+      return {
+        verified: false,
+        reason: "INVALID_SIGNATURE_LENGTH",
+        message: `Ed25519 signature must be 64 bytes (got ${sigBytes.length}).`,
+        computedPayloadSha256,
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+    }
+  } catch {
+    return {
+      verified: false,
+      reason: "INVALID_BASE64URL_SIGNATURE",
+      message: "Signature is not valid base64url.",
+      computedPayloadSha256,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+
+  try {
+    const publicKey = await crypto.subtle.importKey(
+      "jwk",
+      { kty: "OKP", crv: "Ed25519", x: jwk.x },
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    const valid = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, sigBytes, payloadBytes);
+    if (!valid) {
+      return {
+        verified: false,
+        reason: "INVALID_ED25519_SIGNATURE",
+        message: "Cryptographic Ed25519 verification failed — payload or signature was tampered with or signed by an untrusted key.",
+        kid: jwk.kid || targetKid,
+        computedPayloadSha256,
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+    }
+    return {
+      verified: true,
+      reason: "VALID_ED25519_SIGNATURE",
+      message: "Cryptographic Ed25519 signature verified against trusted public JWKS.",
+      kid: jwk.kid || targetKid,
+      alg: "EdDSA",
+      issuer: receipt.payload.issuer || "https://airightx.com",
+      receiptId: receipt.payload.receiptId || null,
+      computedPayloadSha256,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  } catch (err) {
+    return {
+      verified: false,
+      reason: "CRYPTO_VERIFY_ERROR",
+      message: String(err?.message || err),
+      computedPayloadSha256,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+}
+
 export const AI_AGENT_SIGNATURES = Object.freeze([
   { id: "GPTBot", category: "training_crawler", pattern: /GPTBot/iu },
   { id: "OAI-SearchBot", category: "search_agent", pattern: /OAI-SearchBot|ChatGPT-User/iu },

@@ -6,7 +6,10 @@ import {
   createCloudflareWorkerGate,
   createExpressGate,
   createNextMiddlewareGate,
-  generateGateSnippet
+  generateGateSnippet,
+  AIRIGHTX_PHASE_A_GOLDEN_RECEIPT,
+  AIRIGHTX_PHASE_A_PUBLIC_JWKS,
+  verifyAirightxReceiptSignature
 } from "./index.mjs";
 
 const events = [];
@@ -119,9 +122,26 @@ for (const rt of ["cloudflare", "express", "nextjs", "node"]) {
   assert.ok(code.includes("@airightx/gate-402") && code.includes('mode: "enforce"'));
 }
 
+// 9. Real WebCrypto Ed25519 receipt verification (valid golden receipt)
+const validCheck = await verifyAirightxReceiptSignature(AIRIGHTX_PHASE_A_GOLDEN_RECEIPT, AIRIGHTX_PHASE_A_PUBLIC_JWKS);
+assert.equal(validCheck.verified, true);
+assert.equal(validCheck.reason, "VALID_ED25519_SIGNATURE");
+
+// 10. Real WebCrypto Ed25519 tamper detection (mutating totalMinorUnits 750 -> 0 MUST FAIL CLOSED)
+const tamperedReceipt = {
+  ...AIRIGHTX_PHASE_A_GOLDEN_RECEIPT,
+  payload: { ...AIRIGHTX_PHASE_A_GOLDEN_RECEIPT.payload, totalMinorUnits: 0 },
+  payloadSha256: undefined
+};
+const tamperCheck = await verifyAirightxReceiptSignature(tamperedReceipt, AIRIGHTX_PHASE_A_PUBLIC_JWKS);
+assert.equal(tamperCheck.verified, false);
+assert.equal(tamperCheck.reason, "INVALID_ED25519_SIGNATURE");
+
 console.log(JSON.stringify({
   package: "@airightx/gate-402",
   version: "0.1.0",
-  checksPassed: "8/8",
+  checksPassed: "10/10",
+  ed25519Verified: validCheck.verified,
+  ed25519TamperBlocked: !tamperCheck.verified,
   telemetryCapturedCount: events.length
 }, null, 2));
