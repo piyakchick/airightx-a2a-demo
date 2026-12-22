@@ -19,6 +19,11 @@
   Cache-Control: public, max-age=300
   Access-Control-Allow-Origin: *
 
+/.well-known/mcp-registry-auth
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+  Access-Control-Allow-Origin: *
+
 /.well-known/ai-plugin.json
   Content-Type: application/json; charset=utf-8
   Cache-Control: public, max-age=300
