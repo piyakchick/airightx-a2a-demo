@@ -395,22 +395,22 @@
         Discover HTTP 402 licenses, select calibrated MarketBench sellers, block mid-flight 409 price tampers, and settle multi-hop royalties with $0.00 drift.
       </p>
       <div class="hero-actions">
-        <button class="pill-cta pill-black" id="heroPlayCta" type="button">▶ Watch Full AI Agent Workflow (27s)</button>
+        <button class="pill-cta pill-black" id="heroPlayCta" type="button">▶ Watch Full 6-Step Workflow (28s)</button>
         <a class="pill-cta pill-gray" href="#sandbox">Try Live Simulator →</a>
       </div>
 
       <div class="hero-video-stage">
-        <video id="overviewVideo" playsinline preload="metadata" poster="/assets/airightx-agent-demo-poster.png?v=3">
-          <source src="/assets/airightx-agent-demo-30s.webm?v=3" type="video/webm" />
-          Your browser does not support WebM video. <a href="/assets/airightx-agent-demo-30s.webm?v=3">Download the 27s AI Agent workflow demo</a>.
+        <video id="overviewVideo" playsinline preload="metadata" poster="/assets/airightx-agent-demo-poster.png?v=4">
+          <source src="/assets/airightx-agent-demo-30s.webm?v=4" type="video/webm" />
+          Your browser does not support WebM video. <a href="/assets/airightx-agent-demo-30s.webm?v=4">Download the 28s 6-Step AI Agent workflow demo</a>.
         </video>
-        <button class="play-overlay" id="videoPlayOverlay" type="button" aria-label="Play 27-second complete AI Agent workflow video">
+        <button class="play-overlay" id="videoPlayOverlay" type="button" aria-label="Play 28-second 6-step AI Agent workflow video">
           <span class="play-circle" aria-hidden="true">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="margin-left:3px;">
               <polygon points="6,4 20,12 6,20"></polygon>
             </svg>
           </span>
-          <span class="play-caption" id="playCaption">Watch Complete AI Agent Workflow (27s · 2×)</span>
+          <span class="play-caption" id="playCaption">Watch STEP 01–06 AI Agent Workflow (28s · 2×)</span>
         </button>
       </div>
     </section>
@@ -744,7 +744,7 @@ curl -i https://airightx.com/api/demo/402-feed
     if (overviewVideo) {
       overviewVideo.addEventListener("ended", () => {
         overviewVideo.controls = false;
-        if (playCaption) playCaption.textContent = "↺ Replay Complete AI Agent Workflow (27s · 2×)";
+        if (playCaption) playCaption.textContent = "↺ Replay STEP 01–06 AI Agent Workflow (28s · 2×)";
         if (playOverlay) playOverlay.classList.remove("is-hidden");
       });
     }
