@@ -279,7 +279,8 @@
       currentSvg = buildBadgeSvg(score, tier, color);
       document.getElementById("svgPreview").innerHTML = currentSvg;
 
-      const md = `[![airightx Trust Score](https://airightx.com/badges/${agent}.svg)](https://airightx.com/leaderboard)`;
+      const encodedLabel = encodeURIComponent("airightx trust");
+      const md = `[![airightx Trust Score](https://airightx.com/badges/live.svg?score=${score}&label=${encodedLabel})](https://airightx.com/leaderboard)`;
       document.getElementById("mdSnippet").textContent = md;
     }
 
