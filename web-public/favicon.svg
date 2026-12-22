@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="AI Right Exchange (airightx.com)">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f1d38"/>
+      <stop offset="100%" stop-color="#050914"/>
+    </linearGradient>
+    <linearGradient id="cyanArrow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="greenArrow" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded Exchange Emblem Base -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#1e3a5f" stroke-width="2.5"/>
+  <!-- Subtle upward trade chart line in background -->
+  <path d="M12 46 L24 38 L35 42 L52 24" fill="none" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Top Bidirectional Exchange Arrow (Right - Ask/Offer) -->
+  <path d="M13 24 H42 L35 16.5 L39.5 12 L53 25.5 L39.5 39 L35 34.5 L42 27 H13 Z" fill="url(#cyanArrow)" transform="translate(0,-4) scale(0.92)" transform-origin="32 24"/>
+  <!-- Bottom Bidirectional Exchange Arrow (Left - Bid/Settlement) -->
+  <path d="M51 40 H22 L29 47.5 L24.5 52 L11 38.5 L24.5 25 L29 29.5 L22 37 H51 Z" fill="url(#greenArrow)" transform="translate(0,4) scale(0.92)" transform-origin="32 40"/>
+  <!-- Center Cryptographic Rights Diamond Node -->
+  <polygon points="32,27 37,32 32,37 27,32" fill="#f8fafc" stroke="#050914" stroke-width="1.8"/>
+</svg>
