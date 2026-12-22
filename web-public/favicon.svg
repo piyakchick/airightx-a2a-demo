@@ -1,11 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="AI Right Exchange (airightx.com)">
-  <!-- Transparent background; bold 70%-weight crisp black 3-bar capital 'E' exchange mark with generous vertical spacing -->
-  <g fill="#141413">
-    <!-- Top bar: Right-pointing arrow (center y=11, bar thickness=4.4, wings y=2.5..19.5) -->
-    <path d="M7 8.8 H50.2 L44.3 3.2 L47.3 0.2 L58.2 11 L47.3 21.8 L44.3 18.8 L50.2 13.2 H7 Z"/>
-    <!-- Middle bar: Crisp straight horizontal bar (center y=32, thickness=4.4) -->
-    <rect x="7" y="29.8" width="50" height="4.4"/>
-    <!-- Bottom bar: Left-pointing arrow (center y=53, bar thickness=4.4, wings y=44.5..61.5) -->
-    <path d="M57 50.8 H13.8 L19.7 45.2 L16.7 42.2 L5.8 53 L16.7 63.8 L19.7 60.8 L13.8 55.2 H57 Z"/>
+  <!-- Transparent background; single smooth C-curved rounded 'E' emblem -->
+  <g fill="none" stroke="#141413" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Smooth circular C-curve (radius 23, centered at 34,32) -->
+    <path d="M 49.5 15 A 23 23 0 1 0 49.5 49"/>
+    <!-- Clean centered horizontal bar forming the rounded E -->
+    <line x1="11.5" y1="32" x2="46.5" y2="32"/>
   </g>
 </svg>
