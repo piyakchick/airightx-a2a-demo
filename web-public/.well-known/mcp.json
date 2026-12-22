@@ -3,14 +3,21 @@
   "name": "com.airightx/mcp-server",
   "displayName": "AI Right Exchange (airightx.com) MCP Server",
   "version": "0.2.0",
-  "description": "Fail-closed Model Context Protocol (MCP) server with 10 tools for A2A discovery, HTTP 402 license probing, SHA-256 snapshot-pinned quoting, MarketBench Quality Score reputation, Ed25519 receipts, and zero-drift double-entry simulation clearing.",
+  "description": "Fail-closed Model Context Protocol (MCP) server available both as a live zero-install Remote Streamable HTTP endpoint (https://airightx.com/mcp) and as an npm stdio package (npx -y @airightx/mcp-server).",
   "homepage": "https://airightx.com",
   "repository": "https://github.com/seoyeongjang/airightx-a2a-demo",
+  "npmPackage": "https://www.npmjs.com/package/@airightx/mcp-server",
   "registryManifestUrl": "https://github.com/seoyeongjang/airightx-a2a-demo/releases/tag/v0.2.0",
   "openApiUrl": "https://airightx.com/openapi.json",
   "agentCardUrl": "https://airightx.com/.well-known/agent-card.json",
   "llmsTxtUrl": "https://airightx.com/llms.txt",
   "liveSandbox402Url": "https://airightx.com/api/demo/402-feed",
+  "remoteStreamableHttp": {
+    "type": "streamable-http",
+    "url": "https://airightx.com/mcp",
+    "protocolVersions": ["2025-03-26", "2024-11-05"],
+    "auth": "none (public read-only sandbox)"
+  },
   "transport": {
     "type": "stdio",
     "command": "npx",
@@ -31,16 +38,12 @@
       "payoutEligible": false
     }
   },
-  "tools": [
-    { "name": "iae_discover_exchange", "readOnly": true, "description": "Fetch live A2A Agent Card and explicit non-authoritative boundaries." },
-    { "name": "iae_probe_http_402_license", "readOnly": true, "description": "Probe external HTTPS URLs for HTTP 402 + Link: rel=\"airightx-license\" headers without leaking credentials." },
-    { "name": "iae_list_assets", "readOnly": true, "description": "List registered tenant-scoped intelligence assets and immutable SHA-256 digests." },
-    { "name": "iae_get_asset_lineage", "readOnly": true, "description": "Traverse cycle-free derivation provenance graphs up to 8 hops." },
-    { "name": "iae_get_license_policies", "readOnly": true, "description": "Inspect machine-readable license policies and SHA-256 policy snapshot hashes." },
-    { "name": "iae_evaluate_license_quote", "readOnly": true, "description": "Deterministic ALLOW/DENY/REVIEW_REQUIRED quote pinned to expectedPolicySnapshotHash (HTTP 409 bait-and-switch protection)." },
-    { "name": "iae_get_my_calibration_card", "readOnly": true, "description": "Return MarketBench-inspired self-knowledge calibration score, token cost ratio, and overconfidence penalty." },
-    { "name": "iae_get_agent_reputation", "readOnly": true, "description": "Return seller MarketBench Quality Score (0..100), Tier A/B/C badge, and escrow margin (0.5 + p_i)." },
-    { "name": "iae_register_text_asset", "readOnly": false, "description": "Register an immutable text-only intelligence asset (requires IAE_MCP_READ_ONLY=false and Idempotency-Key)." },
-    { "name": "iae_simulate_settlement", "readOnly": false, "description": "Compute zero-drift Largest-Remainder multi-hop royalty splits and balanced double-entry simulation statements (payoutEligible=false)." }
+  "remoteTools": [
+    { "name": "airightx_discover_exchange", "readOnly": true, "description": "Discover A2A v0.3 capabilities, public endpoints, and Phase A boundaries." },
+    { "name": "airightx_probe_http_402", "readOnly": true, "description": "Safely probe public HTTPS URLs for HTTP 402 + Link: rel=\"airightx-license\" without forwarding credentials." },
+    { "name": "airightx_list_seed_catalog", "readOnly": true, "description": "List Phase A Seed Anchor Intelligence Assets & Skills with provisional quotes." },
+    { "name": "airightx_evaluate_marketbench_score", "readOnly": true, "description": "Compute MarketBench Quality Score (0..100), calibrated escrow (0.5+p), and live SVG badge URL." },
+    { "name": "airightx_simulate_pinned_quote", "readOnly": true, "description": "Compute SHA-256 snapshot-pinned quotes and test HTTP 409 bait-and-switch defense." },
+    { "name": "airightx_simulate_lrm_clearing", "readOnly": true, "description": "Compute zero-drift Largest-Remainder multi-hop splits and balanced double-entry simulation statements." }
   ]
 }

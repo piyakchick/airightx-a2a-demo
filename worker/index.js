@@ -2,10 +2,129 @@
  * Cloudflare Worker for https://airightx.com (Free Tier — $0/mo)
  *
  * Routes:
- *   1. GET /badges/live.svg?score=95&label=airightx+trust  -> Live dynamic MarketBench SVG Trust Badge
- *   2. GET /api/demo/402-feed                              -> Live public HTTP 402 Payment/License Required sandbox endpoint
- *   3. Everything else                                     -> Static assets in ./web-public (index.html, /leaderboard, /.well-known/agent.json, /llms.txt, etc.)
+ *   1. POST/GET/DELETE/OPTIONS /mcp                  -> Live Remote Streamable HTTP MCP Server (6 fail-closed tools)
+ *   2. GET /badges/live.svg?score=95&label=...       -> Live dynamic MarketBench SVG Trust Badge
+ *   3. GET /api/demo/402-feed                        -> Live public HTTP 402 Payment/License Required sandbox endpoint
+ *   4. Everything else                               -> Static assets in ./web-public
  */
+
+const PHASE_A_BOUNDARY = Object.freeze({
+  environment: "phase-a-public-sandbox",
+  platformFeePercent: 0,
+  legalAuthority: false,
+  financialAuthority: false,
+  payoutEligible: false
+});
+
+const SEED_CATALOG = Object.freeze([
+  { code: "KR-AI-ACT-2026", name: "Korea AI Basic Act Compliance Ruleset", type: "DATASET", currency: "USD", accessFeeMinor: 200, callFeeMinor: 10, qualityScore: 94, tier: "TIER A" },
+  { code: "SEMI-HBM4-SUPPLY", name: "2026 Global HBM4 & CoWoS Lead-Time Dataset (APAC)", type: "DATASET", currency: "USD", accessFeeMinor: 500, callFeeMinor: 25, qualityScore: 95, tier: "TIER A" },
+  { code: "EU-AI-ACT-GPAI-MAP", name: "EU AI Act GPAI & Copyright TDM Opt-Out Graph", type: "KNOWLEDGE_GRAPH", currency: "EUR", accessFeeMinor: 300, callFeeMinor: 15, qualityScore: 91, tier: "TIER A" },
+  { code: "SEC-TRIVY-ALPINE-FIX", name: "Zero-CVE Alpine & Node 24 Container Hardening Skill", type: "AGENT_SKILL", currency: "USD", accessFeeMinor: 100, callFeeMinor: 5, qualityScore: 96, tier: "TIER A" },
+  { code: "MB-CALIBRATION-PRIORS", name: "MarketBench-Compatible LLM Calibration & Cost Priors", type: "DATASET", currency: "USD", accessFeeMinor: 150, callFeeMinor: 5, qualityScore: 92, tier: "TIER A" },
+  { code: "A2A-HTTP402-MIDDLEWARE", name: "Cloudflare Workers / Express HTTP 402 License Gate", type: "WORKFLOW", currency: "USD", accessFeeMinor: 0, callFeeMinor: 0, qualityScore: 97, tier: "TIER A" }
+]);
+
+const MCP_TOOLS = Object.freeze([
+  {
+    name: "airightx_discover_exchange",
+    description: "Discover AI Right Exchange (airightx.com) A2A v0.3 capabilities, public endpoints, npm package, and explicit Phase A non-authoritative boundaries.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_probe_http_402",
+    description: "Safely probe a public HTTPS endpoint for HTTP 402 Payment Required + Link: rel=\"airightx-license\" headers without forwarding credentials (blocks private/metadata IPs). Defaults to https://airightx.com/api/demo/402-feed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        targetUrl: {
+          type: "string",
+          description: "Public HTTPS URL to probe (default: https://airightx.com/api/demo/402-feed)"
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "airightx_list_seed_catalog",
+    description: "List Phase A Seed Anchor Intelligence Assets & Skills with provisional multi-currency quotes and MarketBench Quality Scores.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        type: {
+          type: "string",
+          enum: ["DATASET", "KNOWLEDGE_GRAPH", "AGENT_SKILL", "WORKFLOW"],
+          description: "Optional filter by asset type"
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_evaluate_marketbench_score",
+    description: "Compute MarketBench-inspired (arXiv:2604.23897) Quality Score (0..100), Tier A/B/C, calibrated escrow margin (0.5 + p), and live SVG trust badge URL.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentId: { type: "string", description: "Agent or seller identifier" },
+        realizedPassRatePct: { type: "number", minimum: 0, maximum: 100, description: "Realized task pass rate (0..100)" },
+        statedConfidencePct: { type: "number", minimum: 0, maximum: 100, description: "Mean stated success probability p (0..100)" },
+        actualToEstimatedCostRatio: { type: "number", minimum: 0.5, maximum: 100, description: "Actual-to-estimated token/cost multiplier (1.0 = exact)" },
+        acceptedDisputes: { type: "integer", minimum: 0, maximum: 50, description: "Number of accepted disputes against agent" }
+      },
+      required: ["realizedPassRatePct", "statedConfidencePct"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_simulate_pinned_quote",
+    description: "Compute deterministic multi-currency quote pinned to a WebCrypto SHA-256 policy snapshot hash, optionally testing HTTP 409 bait-and-switch price tamper defense.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        assetCode: { type: "string", description: "Seed catalog code (default: SEMI-HBM4-SUPPLY)" },
+        callCount: { type: "integer", minimum: 1, maximum: 10000, description: "Intended API/tool call count (default: 10)" },
+        territory: { type: "string", description: "ISO country code (default: US)" },
+        simulateSellerPriceHike: { type: "boolean", description: "If true, simulates a 100x mid-flight seller price hike to demonstrate fail-closed HTTP 409 blocking" }
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_simulate_lrm_clearing",
+    description: "Run zero-drift Largest-Remainder integer multi-hop royalty splitting (LARGEST_REMAINDER_ASCII_V1) and balanced double-entry simulation clearing (DEBIT == CREDIT, payoutEligible=false).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        totalMinorUnits: { type: "integer", minimum: 1, maximum: 100000000, description: "Total amount in integer minor units (e.g., 750 = $7.50 USD)" },
+        currency: { type: "string", enum: ["USD", "KRW", "EUR"], description: "ISO currency code (default: USD)" },
+        splits: {
+          type: "array",
+          minItems: 1,
+          maxItems: 8,
+          description: "Up to 8 lineage beneficiaries with integer parts-per-million weights summing to 1000000 (default: 40% Parent Corpus / 60% Derived Skill)",
+          items: {
+            type: "object",
+            properties: {
+              beneficiaryId: { type: "string" },
+              weightPpm: { type: "integer", minimum: 1, maximum: 1000000 }
+            },
+            required: ["beneficiaryId", "weightPpm"],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ["totalMinorUnits"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  }
+]);
 
 function escapeXml(value) {
   return String(value)
@@ -14,6 +133,423 @@ function escapeXml(value) {
     .replace(/>/gu, "&gt;")
     .replace(/"/gu, "&quot;")
     .replace(/'/gu, "&#39;");
+}
+
+async function sha256Hex(text) {
+  const bytes = new TextEncoder().encode(String(text));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function buildSandbox402Payload() {
+  const assetId = "11111111-1111-4111-8111-111111111111";
+  const policyId = "22222222-2222-4222-8222-222222222222";
+  const linkHeader = `<https://api.airightx.com/v1/licenses/${policyId}>; rel="airightx-license"`;
+  return {
+    assetId,
+    policyId,
+    linkHeader,
+    body: {
+      error: "LICENSE_REQUIRED",
+      message:
+        "Live sandbox HTTP 402 gate: automated AI access requires deterministic license evaluation on airightx.com (Phase A simulation, 0% fee, payoutEligible: false).",
+      exchange: "https://api.airightx.com",
+      agentCard: "https://airightx.com/.well-known/agent-card.json",
+      remoteMcp: "https://airightx.com/mcp",
+      mcpInstall: "npx -y @airightx/mcp-server",
+      assetId,
+      policyId,
+      sampleAssetCode: "SEMI-HBM4-SUPPLY",
+      provisionalQuoteUsd: "7.50",
+      authorityBoundary: PHASE_A_BOUNDARY
+    }
+  };
+}
+
+function validatePublicHttpsUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl));
+  } catch {
+    return { ok: false, error: "INVALID_URL: Must be a valid HTTPS URL." };
+  }
+  if (parsed.protocol !== "https:") {
+    return { ok: false, error: "SSRF_BLOCKED: Only https:// URLs are permitted." };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: "SSRF_BLOCKED: Embedded URL credentials are forbidden." };
+  }
+  if (parsed.port && parsed.port !== "443") {
+    return { ok: false, error: "SSRF_BLOCKED: Non-443 ports are forbidden." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.startsWith("[") ||
+    /^\d{1,3}(\.\d{1,3}){3}$/u.test(host) ||
+    !host.includes(".")
+  ) {
+    return { ok: false, error: `SSRF_BLOCKED: Private, loopback, metadata, or raw IP host '${host}' is blocked fail-closed.` };
+  }
+  return { ok: true, parsed };
+}
+
+function allocateLargestRemainder(totalMinor, splits) {
+  const totalPpm = splits.reduce((sum, s) => sum + s.weightPpm, 0);
+  if (totalPpm !== 1000000) {
+    throw new Error(`INVALID_WEIGHTS: weightPpm sum must equal 1000000 (got ${totalPpm}).`);
+  }
+  const rows = splits.map((s) => {
+    const numerator = BigInt(totalMinor) * BigInt(s.weightPpm);
+    const floor = Number(numerator / 1000000n);
+    const remainder = Number(numerator % 1000000n);
+    return { beneficiaryId: String(s.beneficiaryId), weightPpm: s.weightPpm, floor, remainder };
+  });
+  let remaining = totalMinor - rows.reduce((sum, r) => sum + r.floor, 0);
+  const ranked = [...rows].sort((a, b) => {
+    if (b.remainder !== a.remainder) return b.remainder - a.remainder;
+    return a.beneficiaryId < b.beneficiaryId ? -1 : a.beneficiaryId > b.beneficiaryId ? 1 : 0;
+  });
+  for (let i = 0; i < remaining; i++) {
+    ranked[i].floor += 1;
+  }
+  const allocations = rows.map((r) => ({
+    beneficiaryId: r.beneficiaryId,
+    weightPercent: Number((r.weightPpm / 10000).toFixed(2)),
+    allocatedMinorUnits: r.floor
+  }));
+  const creditSum = allocations.reduce((sum, a) => sum + a.allocatedMinorUnits, 0);
+  return { allocations, debitMinorUnits: totalMinor, creditMinorUnits: creditSum, roundingDriftMinorUnits: totalMinor - creditSum };
+}
+
+async function executeMcpTool(name, args = {}) {
+  if (name === "airightx_discover_exchange") {
+    return {
+      ok: true,
+      result: {
+        name: "AI Right Exchange (airightx.com)",
+        protocolVersion: "A2A-0.3 / MCP-2025-03-26",
+        homepage: "https://airightx.com",
+        remoteMcpEndpoint: "https://airightx.com/mcp",
+        npmPackage: "@airightx/mcp-server",
+        endpoints: {
+          agentCardV03: "https://airightx.com/.well-known/agent-card.json",
+          agentCardLegacy: "https://airightx.com/.well-known/agent.json",
+          mcpDiscovery: "https://airightx.com/.well-known/mcp.json",
+          openApiSpec: "https://airightx.com/openapi.json",
+          llmsTxt: "https://airightx.com/llms.txt",
+          liveHttp402Sandbox: "https://airightx.com/api/demo/402-feed",
+          trustLeaderboard: "https://airightx.com/leaderboard",
+          liveTrustBadgeSvg: "https://airightx.com/badges/live.svg?score=95"
+        },
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  if (name === "airightx_probe_http_402") {
+    const targetUrl = args.targetUrl ? String(args.targetUrl).trim() : "https://airightx.com/api/demo/402-feed";
+    const check = validatePublicHttpsUrl(targetUrl);
+    if (!check.ok) {
+      return { ok: false, result: { error: check.error, targetUrl, ssrfGuardTriggered: true } };
+    }
+    const { parsed } = check;
+    if (parsed.hostname.toLowerCase() === "airightx.com" && parsed.pathname === "/api/demo/402-feed") {
+      const sample = buildSandbox402Payload();
+      return {
+        ok: true,
+        result: {
+          targetUrl: parsed.href,
+          httpStatus: 402,
+          airightxLicenseDetected: true,
+          credentialsForwarded: false,
+          linkHeader: sample.linkHeader,
+          exchange: "https://api.airightx.com",
+          assetId: sample.assetId,
+          policyId: sample.policyId,
+          provisionalQuoteUsd: sample.body.provisionalQuoteUsd,
+          authorityBoundary: PHASE_A_BOUNDARY
+        }
+      };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(parsed.href, {
+        method: "GET",
+        redirect: "manual",
+        headers: { "user-agent": "airightx-remote-mcp/0.2.0 (+https://airightx.com)" },
+        signal: controller.signal
+      });
+      const linkHeader = res.headers.get("link") || "";
+      const policyId = res.headers.get("x-iae-policy-id") || null;
+      const assetId = res.headers.get("x-iae-asset-id") || null;
+      const exchange = res.headers.get("x-iae-exchange") || null;
+      const detected = res.status === 402 && (/rel="?airightx-license"?/iu.test(linkHeader) || Boolean(policyId));
+      return {
+        ok: true,
+        result: {
+          targetUrl: parsed.href,
+          httpStatus: res.status,
+          airightxLicenseDetected: detected,
+          credentialsForwarded: false,
+          linkHeader: linkHeader || null,
+          exchange,
+          assetId,
+          policyId
+        }
+      };
+    } catch (err) {
+      return { ok: false, result: { error: `PROBE_FAILED: ${String(err?.message || err)}`, targetUrl: parsed.href } };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (name === "airightx_list_seed_catalog") {
+    const filterType = args.type ? String(args.type).toUpperCase() : null;
+    const assets = filterType ? SEED_CATALOG.filter((a) => a.type === filterType) : SEED_CATALOG;
+    return {
+      ok: true,
+      result: {
+        count: assets.length,
+        assets,
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  if (name === "airightx_evaluate_marketbench_score") {
+    const passRatePct = Number(args.realizedPassRatePct);
+    const statedPct = Number(args.statedConfidencePct);
+    if (!Number.isFinite(passRatePct) || passRatePct < 0 || passRatePct > 100) {
+      return { ok: false, result: { error: "realizedPassRatePct must be between 0 and 100." } };
+    }
+    if (!Number.isFinite(statedPct) || statedPct < 0 || statedPct > 100) {
+      return { ok: false, result: { error: "statedConfidencePct must be between 0 and 100." } };
+    }
+    const costRatio = Number.isFinite(Number(args.actualToEstimatedCostRatio))
+      ? Math.max(0.5, Math.min(100, Number(args.actualToEstimatedCostRatio)))
+      : 1.0;
+    const disputes = Number.isInteger(args.acceptedDisputes) ? Math.max(0, Math.min(50, args.acceptedDisputes)) : 0;
+
+    const pass = passRatePct / 100;
+    const stated = statedPct / 100;
+    const overconfidenceGapPct = Number(((stated - pass) * 100).toFixed(2));
+    const calPenalty = Math.min(Math.round(Math.abs(stated - pass) * 100), 35);
+    const costPenalty = costRatio > 2 ? Math.min(Math.round((costRatio - 1) * 4), 25) : 0;
+    const disputePenalty = Math.min(disputes * 12, 40);
+    const qualityScore = Math.max(0, Math.min(100, Math.round(pass * 100 - calPenalty - costPenalty - disputePenalty)));
+    const tier = qualityScore >= 85 ? "TIER A" : qualityScore >= 70 ? "TIER B" : "TIER C";
+    const baseEscrow = qualityScore >= 85 ? 5 : qualityScore >= 70 ? 12 : 25;
+    const calibratedEscrowPct = Math.min(50, Math.round(baseEscrow * (0.5 + stated)));
+    const badgeUrl = `https://airightx.com/badges/live.svg?score=${qualityScore}&label=${encodeURIComponent("airightx trust")}`;
+
+    return {
+      ok: true,
+      result: {
+        agentId: String(args.agentId || "unnamed-agent").slice(0, 64),
+        methodology: "MarketBench-inspired calibration scoring (arXiv:2604.23897)",
+        qualityScore,
+        tier,
+        overconfidenceGapPct,
+        calibratedEscrowPct,
+        penalties: { calibration: calPenalty, costRatio: costPenalty, disputes: disputePenalty },
+        liveBadgeUrl: badgeUrl,
+        readmeMarkdown: `[![airightx Trust Score](${badgeUrl})](https://airightx.com/leaderboard)`,
+        nonFinancialNotice: "Technical software calibration benchmark only; not a credit score or legal guarantee.",
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  if (name === "airightx_simulate_pinned_quote") {
+    const code = String(args.assetCode || "SEMI-HBM4-SUPPLY").toUpperCase();
+    const asset = SEED_CATALOG.find((a) => a.code === code) || SEED_CATALOG[1];
+    const callCount = Number.isInteger(args.callCount) ? Math.max(1, Math.min(10000, args.callCount)) : 10;
+    const territory = String(args.territory || "US").toUpperCase().slice(0, 8);
+    const tamper = Boolean(args.simulateSellerPriceHike);
+
+    const pinnedTerms = {
+      assetCode: asset.code,
+      currency: asset.currency,
+      accessFeeMinor: asset.accessFeeMinor,
+      callFeeMinor: asset.callFeeMinor,
+      territory
+    };
+    const expectedPolicySnapshotHash = await sha256Hex(JSON.stringify(pinnedTerms));
+    const liveTerms = tamper
+      ? { ...pinnedTerms, accessFeeMinor: Math.max(100, pinnedTerms.accessFeeMinor) * 100, callFeeMinor: Math.max(10, pinnedTerms.callFeeMinor) * 100 }
+      : pinnedTerms;
+    const actualPolicySnapshotHash = await sha256Hex(JSON.stringify(liveTerms));
+
+    if (expectedPolicySnapshotHash !== actualPolicySnapshotHash) {
+      return {
+        ok: true,
+        result: {
+          httpStatus: 409,
+          error: "POLICY_SNAPSHOT_MISMATCH",
+          decision: "BLOCKED_BAIT_AND_SWITCH",
+          message: "Mid-flight seller price mutation detected before spend; aborted fail-closed with HTTP 409 CONFLICT.",
+          expectedPolicySnapshotHash,
+          actualPolicySnapshotHash,
+          expectedTotalMinorUnits: pinnedTerms.accessFeeMinor + pinnedTerms.callFeeMinor * callCount,
+          attemptedTamperedMinorUnits: liveTerms.accessFeeMinor + liveTerms.callFeeMinor * callCount,
+          currency: asset.currency,
+          authorityBoundary: PHASE_A_BOUNDARY
+        }
+      };
+    }
+
+    const totalMinorUnits = pinnedTerms.accessFeeMinor + pinnedTerms.callFeeMinor * callCount;
+    return {
+      ok: true,
+      result: {
+        httpStatus: 200,
+        decision: "ALLOW",
+        assetCode: asset.code,
+        territory,
+        callCount,
+        currency: asset.currency,
+        totalMinorUnits,
+        expectedPolicySnapshotHash,
+        actualPolicySnapshotHash,
+        snapshotMatched: true,
+        platformFeeMinorUnits: 0,
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  if (name === "airightx_simulate_lrm_clearing") {
+    const totalMinorUnits = Number(args.totalMinorUnits);
+    if (!Number.isInteger(totalMinorUnits) || totalMinorUnits < 1 || totalMinorUnits > 100000000) {
+      return { ok: false, result: { error: "totalMinorUnits must be an integer between 1 and 100000000." } };
+    }
+    const currency = ["USD", "KRW", "EUR"].includes(String(args.currency || "USD").toUpperCase())
+      ? String(args.currency || "USD").toUpperCase()
+      : "USD";
+    const splits = Array.isArray(args.splits) && args.splits.length > 0
+      ? args.splits
+      : [
+          { beneficiaryId: "parent-corpus-creator", weightPpm: 400000 },
+          { beneficiaryId: "derived-analyst-skill", weightPpm: 600000 }
+        ];
+    if (splits.length > 8) {
+      return { ok: false, result: { error: "Maximum 8 derivation hops/beneficiaries allowed." } };
+    }
+    try {
+      const clearing = allocateLargestRemainder(totalMinorUnits, splits);
+      const receiptDigest = await sha256Hex(JSON.stringify({ currency, ...clearing }));
+      return {
+        ok: true,
+        result: {
+          algorithm: "LARGEST_REMAINDER_ASCII_V1",
+          ledgerModel: "DOUBLE_ENTRY_MINOR_V1",
+          currency,
+          ...clearing,
+          platformFeeMinorUnits: 0,
+          disputeReversalPolicy: "REJECT -> 1 reversal | ACCEPT -> 2 reversals",
+          receiptDigestSha256: receiptDigest,
+          authorityBoundary: PHASE_A_BOUNDARY
+        }
+      };
+    } catch (err) {
+      return { ok: false, result: { error: String(err?.message || err) } };
+    }
+  }
+
+  return { ok: false, result: { error: `Unknown tool: ${name}` } };
+}
+
+const MCP_CORS_HEADERS = Object.freeze({
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+  "access-control-allow-headers": "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization",
+  "access-control-expose-headers": "Mcp-Session-Id, MCP-Protocol-Version",
+  "x-content-type-options": "nosniff"
+});
+
+async function handleJsonRpcMessage(msg) {
+  if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+    return {
+      jsonrpc: "2.0",
+      id: msg && typeof msg === "object" && "id" in msg ? msg.id : null,
+      error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" }
+    };
+  }
+
+  const isNotification = !("id" in msg) || msg.id === undefined;
+  const id = msg.id;
+
+  if (msg.method === "notifications/initialized" || msg.method === "notifications/cancelled") {
+    return null;
+  }
+
+  if (msg.method === "initialize") {
+    const reqVer = typeof msg.params?.protocolVersion === "string" ? msg.params.protocolVersion : "2025-03-26";
+    const protocolVersion = ["2025-03-26", "2024-11-05"].includes(reqVer) ? reqVer : "2025-03-26";
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion,
+        capabilities: {
+          tools: { listChanged: false }
+        },
+        serverInfo: {
+          name: "airightx-remote-mcp",
+          version: "0.2.0"
+        },
+        instructions:
+          "AI Right Exchange (airightx.com) read-only remote MCP sandbox. All tools operate under Phase A non-authoritative simulation boundaries (platformFee: 0%, legalAuthority: false, financialAuthority: false, payoutEligible: false)."
+      }
+    };
+  }
+
+  if (msg.method === "ping") {
+    return isNotification ? null : { jsonrpc: "2.0", id, result: {} };
+  }
+
+  if (msg.method === "tools/list") {
+    return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } };
+  }
+
+  if (msg.method === "resources/list") {
+    return { jsonrpc: "2.0", id, result: { resources: [] } };
+  }
+
+  if (msg.method === "prompts/list") {
+    return { jsonrpc: "2.0", id, result: { prompts: [] } };
+  }
+
+  if (msg.method === "tools/call") {
+    const toolName = msg.params?.name;
+    const toolArgs = msg.params?.arguments ?? {};
+    if (typeof toolName !== "string") {
+      return { jsonrpc: "2.0", id, error: { code: -32602, message: "Missing params.name" } };
+    }
+    const known = MCP_TOOLS.some((t) => t.name === toolName);
+    if (!known) {
+      return { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown tool '${toolName}'` } };
+    }
+    const outcome = await executeMcpTool(toolName, toolArgs);
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        content: [{ type: "text", text: JSON.stringify(outcome.result, null, 2) }],
+        isError: !outcome.ok
+      }
+    };
+  }
+
+  if (isNotification) return null;
+  return { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${msg.method}` } };
 }
 
 export function renderTrustBadgeSvg(rawScore, rawLabel = "airightx trust") {
@@ -47,7 +583,89 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // 1. Dynamic MarketBench Trust Badge SVG API
+    // 1. Live Remote Streamable HTTP MCP Endpoint (https://airightx.com/mcp)
+    if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+      }
+      if (request.method === "DELETE") {
+        return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+      }
+      if (request.method === "GET") {
+        const accept = (request.headers.get("accept") || "").toLowerCase();
+        if (accept.includes("text/event-stream") && !accept.includes("application/json")) {
+          return new Response(
+            JSON.stringify({ error: "SSE_STREAM_NOT_SUPPORTED", message: "Use HTTP POST /mcp with JSON-RPC 2.0 (stateless Streamable HTTP MCP)." }),
+            { status: 405, headers: { ...MCP_CORS_HEADERS, allow: "POST, OPTIONS, DELETE", "content-type": "application/json; charset=utf-8" } }
+          );
+        }
+        return new Response(
+          JSON.stringify(
+            {
+              name: "AI Right Exchange (airightx.com) Remote MCP Server",
+              transport: "streamable-http",
+              endpoint: "https://airightx.com/mcp",
+              protocolVersions: ["2025-03-26", "2024-11-05"],
+              toolCount: MCP_TOOLS.length,
+              tools: MCP_TOOLS.map((t) => t.name),
+              stdioPackage: "npx -y @airightx/mcp-server",
+              authorityBoundary: PHASE_A_BOUNDARY
+            },
+            null,
+            2
+          ),
+          { status: 200, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" } }
+        );
+      }
+      if (request.method === "POST") {
+        let payload;
+        try {
+          payload = await request.json();
+        } catch {
+          return new Response(
+            JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error: Invalid JSON body" } }),
+            { status: 400, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+          );
+        }
+
+        if (Array.isArray(payload)) {
+          if (payload.length === 0 || payload.length > 20) {
+            return new Response(
+              JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batch must contain 1..20 requests" } }),
+              { status: 400, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
+            );
+          }
+          const responses = [];
+          for (const item of payload) {
+            const resObj = await handleJsonRpcMessage(item);
+            if (resObj !== null) responses.push(resObj);
+          }
+          if (responses.length === 0) {
+            return new Response(null, { status: 202, headers: MCP_CORS_HEADERS });
+          }
+          return new Response(JSON.stringify(responses), {
+            status: 200,
+            headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+          });
+        }
+
+        const singleRes = await handleJsonRpcMessage(payload);
+        if (singleRes === null) {
+          return new Response(null, { status: 202, headers: MCP_CORS_HEADERS });
+        }
+        return new Response(JSON.stringify(singleRes), {
+          status: 200,
+          headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+        });
+      }
+
+      return new Response("Method Not Allowed", {
+        status: 405,
+        headers: { ...MCP_CORS_HEADERS, allow: "GET, POST, DELETE, OPTIONS" }
+      });
+    }
+
+    // 2. Dynamic MarketBench Trust Badge SVG API
     if (request.method === "GET" && url.pathname === "/badges/live.svg") {
       const svg = renderTrustBadgeSvg(
         url.searchParams.get("score") ?? "95",
@@ -65,51 +683,26 @@ export default {
       });
     }
 
-    // 2. Live Public HTTP 402 Payment/License Required Sandbox Endpoint (for MCP & agent testing)
+    // 3. Live Public HTTP 402 Payment/License Required Sandbox Endpoint
     if (request.method === "GET" && url.pathname === "/api/demo/402-feed") {
-      const assetId = "11111111-1111-4111-8111-111111111111";
-      const policyId = "22222222-2222-4222-8222-222222222222";
-      return new Response(
-        JSON.stringify(
-          {
-            error: "LICENSE_REQUIRED",
-            message:
-              "Live sandbox HTTP 402 gate: automated AI access requires deterministic license evaluation on airightx.com (Phase A simulation, 0% fee, payoutEligible: false).",
-            exchange: "https://api.airightx.com",
-            agentCard: "https://airightx.com/.well-known/agent.json",
-            mcpInstall: "npx -y @airightx/mcp-server",
-            assetId,
-            policyId,
-            sampleAssetCode: "SEMI-HBM4-SUPPLY",
-            provisionalQuoteUsd: "7.50",
-            authorityBoundary: {
-              environment: "phase-a-public-sandbox",
-              legalAuthority: false,
-              financialAuthority: false,
-              payoutEligible: false
-            }
-          },
-          null,
-          2
-        ),
-        {
-          status: 402,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            link: `<https://api.airightx.com/v1/licenses/${policyId}>; rel="airightx-license"`,
-            "x-iae-exchange": "https://api.airightx.com",
-            "x-iae-asset-id": assetId,
-            "x-iae-policy-id": policyId,
-            "access-control-allow-origin": "*",
-            "access-control-expose-headers": "Link, X-IAE-Exchange, X-IAE-Asset-Id, X-IAE-Policy-Id",
-            "cache-control": "no-store",
-            "x-content-type-options": "nosniff"
-          }
+      const sample = buildSandbox402Payload();
+      return new Response(JSON.stringify(sample.body, null, 2), {
+        status: 402,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          link: sample.linkHeader,
+          "x-iae-exchange": "https://api.airightx.com",
+          "x-iae-asset-id": sample.assetId,
+          "x-iae-policy-id": sample.policyId,
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "Link, X-IAE-Exchange, X-IAE-Asset-Id, X-IAE-Policy-Id",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff"
         }
-      );
+      });
     }
 
-    // 3. Static asset pass-through (preserves web-public/* and _headers)
+    // 4. Static asset pass-through (preserves web-public/* and _headers)
     if (env && env.ASSETS) {
       return env.ASSETS.fetch(request);
     }

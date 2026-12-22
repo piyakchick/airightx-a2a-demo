@@ -7,7 +7,8 @@ Current Phase: Phase A Private Simulation Pilot (`legalAuthority: false`, `finan
 ## Machine-Readable Discovery
 - [A2A v0.3 Agent Card](https://airightx.com/.well-known/agent-card.json): Canonical Agent2Agent (A2A v0.3+) discovery card with explicit non-authoritative boundaries.
 - [Root Agent Card Mirror](https://airightx.com/.well-known/agent.json): Canonical A2A root mirror (`https://api.airightx.com/.well-known/agent.json` for Phase A private API).
-- [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Machine-readable manifest for `@airightx/mcp-server` v0.2.0 (10 fail-closed tools, read-only default).
+- [Live Remote Streamable HTTP MCP Server](https://airightx.com/mcp): Zero-install public MCP JSON-RPC 2.0 endpoint (6 fail-closed read-only tools for Arcade/Smithery, Claude Web, Cursor, ChatGPT, and LangChain).
+- [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Machine-readable manifest for both `https://airightx.com/mcp` and `npx -y @airightx/mcp-server` (live on npm).
 - [OpenAI / ChatGPT Actions Plugin Manifest](https://airightx.com/.well-known/ai-plugin.json): Standard plugin manifest linked to OpenAPI 3.1.
 - [Live OpenAPI 3.1 Specification](https://airightx.com/openapi.json): Direct OpenAPI 3.1 spec covering live public sandbox routes and Phase A `/v1/*` clearing endpoints.
 - [30-Second Live AI Agent User Demo Video (WebM)](https://airightx.com/assets/airightx-agent-demo-30s.webm): Auto-playing hero banner showing a real AI agent workflow from HTTP 402 discovery to Ed25519 receipt and zero-drift clearing.

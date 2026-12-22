@@ -8,6 +8,7 @@
   "documentationUrl": "https://airightx.com/openapi.json",
   "llmsTxtUrl": "https://airightx.com/llms.txt",
   "mcpDiscoveryUrl": "https://airightx.com/.well-known/mcp.json",
+  "remoteMcpUrl": "https://airightx.com/mcp",
   "liveSandbox402Url": "https://airightx.com/api/demo/402-feed",
   "provider": {
     "organization": "AI Right Exchange (airightx.com)",
