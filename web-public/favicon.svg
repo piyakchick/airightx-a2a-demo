@@ -1,13 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="AI Right Exchange (airightx.com)">
-  <!-- Anthropic-inspired bold obsidian tile -->
-  <rect width="64" height="64" rx="13" fill="#141413"/>
-  <!-- 3-Bar Bold Capital 'E' Exchange Mark (clean filled geometric paths, zero artifacts) -->
-  <g fill="#FAF9F5">
-    <!-- Top bar: Right-pointing arrow (center y=15, thickness=6.6) -->
-    <path d="M9 11.7 H44.2 L38.4 6.2 L42.7 2.2 L55 15 L42.7 27.8 L38.4 23.8 L44.2 18.3 H9 Z" transform="translate(0,0.5) scale(0.92)" transform-origin="32 15"/>
-    <!-- Middle bar: Bold straight horizontal bar (center y=32, thickness=6.4) -->
-    <rect x="10.8" y="28.8" width="42.4" height="6.4"/>
-    <!-- Bottom bar: Left-pointing arrow (center y=49, thickness=6.6) -->
-    <path d="M55 45.7 H19.8 L25.6 40.2 L21.3 36.2 L9 49 L21.3 61.8 L25.6 57.8 L19.8 52.3 H55 Z" transform="translate(0,-0.5) scale(0.92)" transform-origin="32 49"/>
+  <!-- Transparent background; bold 70%-weight crisp black 3-bar capital 'E' exchange mark with generous vertical spacing -->
+  <g fill="#141413">
+    <!-- Top bar: Right-pointing arrow (center y=11, bar thickness=4.4, wings y=2.5..19.5) -->
+    <path d="M7 8.8 H50.2 L44.3 3.2 L47.3 0.2 L58.2 11 L47.3 21.8 L44.3 18.8 L50.2 13.2 H7 Z"/>
+    <!-- Middle bar: Crisp straight horizontal bar (center y=32, thickness=4.4) -->
+    <rect x="7" y="29.8" width="50" height="4.4"/>
+    <!-- Bottom bar: Left-pointing arrow (center y=53, bar thickness=4.4, wings y=44.5..61.5) -->
+    <path d="M57 50.8 H13.8 L19.7 45.2 L16.7 42.2 L5.8 53 L16.7 63.8 L19.7 60.8 L13.8 55.2 H57 Z"/>
   </g>
 </svg>
