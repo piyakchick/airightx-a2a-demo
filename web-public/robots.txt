@@ -7,6 +7,10 @@ Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /.well-known/agent.json
+Allow: /.well-known/agent-card.json
+Allow: /.well-known/mcp.json
+Allow: /.well-known/ai-plugin.json
+Allow: /openapi.json
 Disallow: /organization/
 Disallow: /ops/
 Disallow: /readyz
@@ -16,32 +20,52 @@ Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /.well-known/agent.json
+Allow: /.well-known/agent-card.json
+Allow: /.well-known/mcp.json
+Allow: /.well-known/ai-plugin.json
+Allow: /openapi.json
 Disallow: /organization/
 Disallow: /ops/
+Disallow: /readyz
 
 User-agent: ClaudeBot
 Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /.well-known/agent.json
+Allow: /.well-known/agent-card.json
+Allow: /.well-known/mcp.json
+Allow: /.well-known/ai-plugin.json
+Allow: /openapi.json
 Disallow: /organization/
 Disallow: /ops/
+Disallow: /readyz
 
 User-agent: Google-Extended
 Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /.well-known/agent.json
+Allow: /.well-known/agent-card.json
+Allow: /.well-known/mcp.json
+Allow: /.well-known/ai-plugin.json
+Allow: /openapi.json
 Disallow: /organization/
 Disallow: /ops/
+Disallow: /readyz
 
 User-agent: PerplexityBot
 Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
 Allow: /.well-known/agent.json
+Allow: /.well-known/agent-card.json
+Allow: /.well-known/mcp.json
+Allow: /.well-known/ai-plugin.json
+Allow: /openapi.json
 Disallow: /organization/
 Disallow: /ops/
+Disallow: /readyz
 
 User-agent: *
 Allow: /

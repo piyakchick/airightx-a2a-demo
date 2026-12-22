@@ -1,0 +1,153 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AI Right Exchange (airightx.com) Public Discovery & Sandbox API",
+    "version": "0.2.0",
+    "summary": "Agent-to-Agent (A2A) discovery, live HTTP 402 license gate sandbox, dynamic MarketBench Trust Badge SVG API, and Phase A v1 clearing contract.",
+    "description": "Machine-readable API specification for AI Right Exchange (airightx.com). Live public sandbox endpoints are hosted on https://airightx.com ($0/mo Cloudflare edge). Private Phase A simulation API endpoints reside on https://api.airightx.com (invite-only, platformFee: 0%, legalAuthority: false, financialAuthority: false, payoutEligible: false).",
+    "contact": {
+      "name": "AI Right Exchange Operator",
+      "email": "jangseo37@gmail.com",
+      "url": "https://airightx.com"
+    },
+    "license": {
+      "name": "MIT (Public Demo & Discovery Kit)",
+      "url": "https://github.com/seoyeongjang/airightx-a2a-demo/blob/main/LICENSE"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://airightx.com",
+      "description": "Live Public Discovery & Sandbox Edge (Active 24/7, no auth required)"
+    },
+    {
+      "url": "https://api.airightx.com",
+      "description": "Phase A Private Simulation Clearing API (Invite-Only JWT + Ed25519)"
+    }
+  ],
+  "paths": {
+    "/.well-known/agent-card.json": {
+      "get": {
+        "operationId": "getAgentCardV03",
+        "summary": "Retrieve A2A v0.3+ Agent Card",
+        "description": "Returns machine-readable Agent2Agent (A2A) protocol capabilities, skills, MCP references, and explicit Phase A non-authoritative boundaries.",
+        "responses": {
+          "200": {
+            "description": "A2A Agent Card JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/.well-known/agent.json": {
+      "get": {
+        "operationId": "getAgentCardLegacy",
+        "summary": "Retrieve A2A Agent Card (Canonical Root Mirror)",
+        "responses": {
+          "200": {
+            "description": "A2A Agent Card JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/.well-known/mcp.json": {
+      "get": {
+        "operationId": "getMcpDiscoveryManifest",
+        "summary": "Retrieve MCP Server Auto-Discovery Manifest",
+        "description": "Lists the 10 fail-closed tools exposed by @airightx/mcp-server v0.2.0 and default read-only safety posture.",
+        "responses": {
+          "200": {
+            "description": "MCP Discovery JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api/demo/402-feed": {
+      "get": {
+        "operationId": "probeLiveHttp402Sandbox",
+        "summary": "Live HTTP 402 Payment/License Required Sandbox Gate",
+        "description": "Always returns HTTP 402 Payment Required with Link: rel=\"airightx-license\" and X-IAE-* headers so autonomous agents and MCP tools (iae_probe_http_402_license) can test reverse-pull license discovery live.",
+        "responses": {
+          "402": {
+            "description": "Payment / Deterministic License Evaluation Required",
+            "headers": {
+              "Link": { "description": "Canonical airightx license policy URL with rel=\"airightx-license\"", "schema": { "type": "string" } },
+              "X-IAE-Exchange": { "schema": { "type": "string" } },
+              "X-IAE-Asset-Id": { "schema": { "type": "string", "format": "uuid" } },
+              "X-IAE-Policy-Id": { "schema": { "type": "string", "format": "uuid" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string", "example": "LICENSE_REQUIRED" },
+                    "exchange": { "type": "string" },
+                    "assetId": { "type": "string" },
+                    "policyId": { "type": "string" },
+                    "provisionalQuoteUsd": { "type": "string", "example": "7.50" },
+                    "authorityBoundary": { "type": "object" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/badges/live.svg": {
+      "get": {
+        "operationId": "getMarketBenchTrustBadgeSvg",
+        "summary": "Render Dynamic MarketBench Trust Badge SVG",
+        "parameters": [
+          { "name": "score", "in": "query", "required": false, "description": "MarketBench Quality Score (0..100)", "schema": { "type": "integer", "minimum": 0, "maximum": 100, "default": 95 } },
+          { "name": "label", "in": "query", "required": false, "description": "Left badge text label (max 24 chars)", "schema": { "type": "string", "maxLength": 24, "default": "airightx trust" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "SVG badge image",
+            "content": { "image/svg+xml": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/llms.txt": {
+      "get": {
+        "operationId": "getLlmsTxt",
+        "summary": "Retrieve Concise LLM / Agent Discovery Index (llms.txt)",
+        "responses": {
+          "200": {
+            "description": "Markdown plain text discovery guide",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{policyId}/evaluate": {
+      "post": {
+        "operationId": "evaluateLicensePolicyV1",
+        "summary": "Phase A API: Deterministic License Evaluation & SHA-256 Snapshot Pinning",
+        "description": "Hosted on https://api.airightx.com (invite-only JWT + Ed25519). Evaluates territory, rights, and pinned expectedPolicySnapshotHash (returns HTTP 409 CONFLICT if seller mutates terms mid-flight).",
+        "parameters": [
+          { "name": "policyId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Deterministic ALLOW / DENY / REVIEW_REQUIRED quote with non-authoritative boundary" },
+          "409": { "description": "POLICY_SNAPSHOT_MISMATCH — mid-flight bait-and-switch price mutation blocked" }
+        }
+      }
+    },
+    "/v1/settlements/simulate": {
+      "post": {
+        "operationId": "simulateDoubleEntrySettlementV1",
+        "summary": "Phase A API: Zero-Drift Double-Entry Simulation Settlement",
+        "description": "Hosted on https://api.airightx.com (invite-only). Allocates multi-hop royalties with Largest-Remainder integer math (DEBIT == CREDIT, drift = 0, payoutEligible = false).",
+        "responses": {
+          "200": { "description": "Balanced simulation settlement statement with Ed25519 receipt digest" }
+        }
+      }
+    }
+  }
+}

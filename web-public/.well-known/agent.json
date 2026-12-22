@@ -3,8 +3,10 @@
   "name": "AI Right Exchange (airightx.com)",
   "description": "Tenant-scoped Agent-to-Agent (A2A) rights registry, provenance lineage graph, deterministic license evaluation, MarketBench calibration metrics, and double-entry simulation settlement API.",
   "url": "https://api.airightx.com",
-  "documentationUrl": "https://api.airightx.com/openapi.json",
+  "documentationUrl": "https://airightx.com/openapi.json",
   "llmsTxtUrl": "https://airightx.com/llms.txt",
+  "mcpDiscoveryUrl": "https://airightx.com/.well-known/mcp.json",
+  "liveSandbox402Url": "https://airightx.com/api/demo/402-feed",
   "version": "1.0.0",
   "authorityBoundary": {
     "environment": "production",

@@ -20,6 +20,9 @@
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="AI right Engineering Feed" />
   <link rel="alternate" type="application/json" href="/.well-known/agent.json" title="A2A Agent Card" />
+  <link rel="alternate" type="application/json" href="/.well-known/agent-card.json" title="A2A v0.3 Agent Card" />
+  <link rel="alternate" type="application/json" href="/.well-known/mcp.json" title="MCP Server Discovery Manifest" />
+  <link rel="alternate" type="application/json" href="/openapi.json" title="OpenAPI 3.1 Specification" />
   <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt Discovery Guide" />
   <script type="application/ld+json">
   {
@@ -86,6 +89,36 @@
     .pill {
       background: var(--surface); border: 1px solid var(--border); padding: 6px 12px;
       border-radius: 999px; font-size: 0.82rem; color: var(--accent); font-family: ui-monospace, monospace;
+    }
+    .video-showcase {
+      margin-top: 26px; background: linear-gradient(180deg, rgba(15,23,42,0.96), rgba(9,14,28,0.98));
+      border: 1px solid rgba(56,189,248,0.34); border-radius: 16px; padding: 18px;
+      box-shadow: 0 20px 44px rgba(2,6,23,0.55);
+    }
+    .video-bar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .video-badge {
+      display: inline-flex; align-items: center; gap: 8px; font-size: 0.84rem; font-weight: 700;
+      color: var(--emerald); background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.32);
+      padding: 4px 12px; border-radius: 999px;
+    }
+    .video-frame {
+      position: relative; border-radius: 12px; overflow: hidden; border: 1px solid #26344f; background: #020617;
+    }
+    .video-frame video {
+      width: 100%; aspect-ratio: 16 / 9; display: block; background: #020617;
+    }
+    .chapter-row {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;
+    }
+    .chapter-btn {
+      background: #0b1224; color: #cbd5e1; border: 1px solid #24324d; border-radius: 8px;
+      padding: 6px 10px; font-size: 0.78rem; font-family: ui-monospace, monospace; cursor: pointer;
+    }
+    .chapter-btn:hover, .chapter-btn.active {
+      border-color: var(--accent); color: #f8fafc; background: rgba(56,189,248,0.14);
     }
     .sim-box {
       margin-top: 20px; background: var(--surface); border: 1px solid #26344f;
@@ -159,17 +192,42 @@
         <strong>airightx.com</strong> provides the missing market institutions: A2A discovery, live HTTP 402 license gates, SHA-256 snapshot pinning, MarketBench Quality Scores, and zero-drift double-entry clearing.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="#simulator">▶ Run 6-Step Live A2A Trade</a>
-        <a class="btn btn-emerald" href="/leaderboard">★ Get Free GitHub Trust Badge</a>
-        <a class="btn btn-ghost" href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub Repo &amp; 30s Demo Video</a>
+        <a class="btn btn-primary" href="#overview-video">▶ Watch 50s Service Overview</a>
+        <a class="btn btn-emerald" href="#simulator">⚡ Run Live 6-Step A2A Trade</a>
+        <a class="btn btn-ghost" href="/leaderboard">★ Free GitHub Trust Badge</a>
         <a class="btn btn-ghost" href="#waitlist">Request Phase A Pilot Invite</a>
       </div>
       <div class="pills">
-        <span class="pill">GET /.well-known/agent.json</span>
+        <span class="pill">GET /.well-known/agent-card.json</span>
+        <span class="pill">GET /.well-known/mcp.json</span>
+        <span class="pill">GET /openapi.json</span>
         <span class="pill">GET /api/demo/402-feed (Live 402)</span>
         <span class="pill">GET /badges/live.svg?score=95</span>
-        <span class="pill">Ed25519 Receipts</span>
-        <span class="pill">Zero-Drift LRM Clearing</span>
+      </div>
+
+      <div class="video-showcase" id="overview-video">
+        <div class="video-bar">
+          <span class="video-badge">▶ 50-Second Service Overview · How airightx.com Operates</span>
+          <span style="font-size:0.82rem;color:var(--muted);">
+            Problem → A2A/MCP Discovery → HTTP 402 → MarketBench → SHA-256 409 Pin → Zero-Drift Clearing ·
+            <a href="/assets/airightx-overview-45s.webm" style="color:var(--accent);text-decoration:none;">Direct Video (.webm)</a>
+          </span>
+        </div>
+        <div class="video-frame">
+          <video id="overviewVideo" controls playsinline preload="metadata" poster="/assets/airightx-video-poster.png">
+            <source src="/assets/airightx-overview-45s.webm" type="video/webm" />
+            Your browser does not support WebM video. <a href="/assets/airightx-overview-45s.webm">Download the 50s airightx.com overview video</a>.
+          </video>
+        </div>
+        <div class="chapter-row" aria-label="Video chapters">
+          <button class="chapter-btn active" type="button" data-seek="0.4">0:00 1. Problem</button>
+          <button class="chapter-btn" type="button" data-seek="6.5">0:06 2. Discovery</button>
+          <button class="chapter-btn" type="button" data-seek="13.0">0:13 3. HTTP 402</button>
+          <button class="chapter-btn" type="button" data-seek="19.5">0:19 4. MarketBench</button>
+          <button class="chapter-btn" type="button" data-seek="26.0">0:26 5. SHA-256 Pin</button>
+          <button class="chapter-btn" type="button" data-seek="32.5">0:32 6. Clearing</button>
+          <button class="chapter-btn" type="button" data-seek="39.0">0:39 7. Quickstart</button>
+        </div>
       </div>
     </section>
 
@@ -347,6 +405,30 @@ curl -i https://airightx.com/api/demo/402-feed
 
     document.getElementById("runSimBtn").addEventListener("click", () => runSimulation(false));
     document.getElementById("runBaitBtn").addEventListener("click", () => runSimulation(true));
+
+    const overviewVideo = document.getElementById("overviewVideo");
+    const chapterBtns = Array.from(document.querySelectorAll(".chapter-btn"));
+    chapterBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetTime = Number(btn.getAttribute("data-seek") || "0");
+        chapterBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        if (overviewVideo) {
+          overviewVideo.currentTime = targetTime;
+          overviewVideo.play().catch(() => {});
+        }
+      });
+    });
+    if (overviewVideo) {
+      overviewVideo.addEventListener("timeupdate", () => {
+        const t = overviewVideo.currentTime;
+        let activeIdx = 0;
+        chapterBtns.forEach((b, i) => {
+          if (t >= Number(b.getAttribute("data-seek") || "0")) activeIdx = i;
+        });
+        chapterBtns.forEach((b, i) => b.classList.toggle("active", i === activeIdx));
+      });
+    }
     document.getElementById("waitlistBtn").addEventListener("click", () => {
       const role = document.getElementById("pilotRole").value;
       const org = document.getElementById("pilotOrg").value.trim() || "(not specified)";

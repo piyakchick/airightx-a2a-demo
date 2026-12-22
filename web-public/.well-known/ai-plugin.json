@@ -1,0 +1,17 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "AI Right Exchange (airightx.com)",
+  "name_for_model": "airightx",
+  "description_for_human": "Agent-to-Agent (A2A) rights registry, live HTTP 402 license gates, MarketBench Quality Scores, SHA-256 snapshot pinning, and zero-drift simulation clearing.",
+  "description_for_model": "Use airightx to discover A2A agent rights capabilities, probe live HTTP 402 Payment Required license headers (Link: rel=\"airightx-license\"), verify MarketBench Quality Score trust badges (arXiv:2604.23897), and inspect deterministic multi-hop royalty clearing APIs. Always respect authorityBoundary: legalAuthority=false, financialAuthority=false, payoutEligible=false, platformFee=0% in Phase A.",
+  "auth": {
+    "type": "none"
+  },
+  "api": {
+    "type": "openapi",
+    "url": "https://airightx.com/openapi.json"
+  },
+  "logo_url": "https://airightx.com/apple-touch-icon.png",
+  "contact_email": "jangseo37@gmail.com",
+  "legal_info_url": "https://airightx.com/"
+}

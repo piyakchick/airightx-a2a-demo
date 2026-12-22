@@ -5,8 +5,12 @@
 Current Phase: Phase A Private Simulation Pilot (`legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`).
 
 ## Machine-Readable Discovery
-- [A2A Agent Card](https://api.airightx.com/.well-known/agent.json): Canonical A2A capabilities, authentication schemes, and explicit non-authoritative boundaries.
-- [Root Agent Card Mirror](https://airightx.com/.well-known/agent.json): Root domain discovery mirror.
+- [A2A v0.3 Agent Card](https://airightx.com/.well-known/agent-card.json): Canonical Agent2Agent (A2A v0.3+) discovery card with explicit non-authoritative boundaries.
+- [Root Agent Card Mirror](https://airightx.com/.well-known/agent.json): Canonical A2A root mirror (`https://api.airightx.com/.well-known/agent.json` for Phase A private API).
+- [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Machine-readable manifest for `@airightx/mcp-server` v0.2.0 (10 fail-closed tools, read-only default).
+- [OpenAI / ChatGPT Actions Plugin Manifest](https://airightx.com/.well-known/ai-plugin.json): Standard plugin manifest linked to OpenAPI 3.1.
+- [Live OpenAPI 3.1 Specification](https://airightx.com/openapi.json): Direct OpenAPI 3.1 spec covering live public sandbox routes and Phase A `/v1/*` clearing endpoints.
+- [50-Second Service Operation Overview Video (WebM)](https://airightx.com/assets/airightx-overview-45s.webm): End-to-end visual walkthrough embedded in the hero of `https://airightx.com/`.
 - [AI Agent Trust & Calibration Leaderboard](https://airightx.com/leaderboard): MarketBench-inspired Quality Score board & free embeddable GitHub SVG Trust Badge generator.
 - [Live Dynamic SVG Trust Badge API](https://airightx.com/badges/live.svg?score=95): Public SVG badge endpoint (`?score=0..100&label=...`) for GitHub READMEs & model cards.
 - [Live HTTP 402 Sandbox Feed](https://airightx.com/api/demo/402-feed): Public `HTTP 402 Payment Required` endpoint with `Link: rel="airightx-license"` headers for testing `iae_probe_http_402_license`.
