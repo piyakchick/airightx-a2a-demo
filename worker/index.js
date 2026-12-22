@@ -474,6 +474,41 @@ const MCP_CORS_HEADERS = Object.freeze({
   "x-content-type-options": "nosniff"
 });
 
+function classifyAgentClient(userAgent) {
+  const ua = String(userAgent || "");
+  if (/GPTBot/iu.test(ua)) return "GPTBot";
+  if (/OAI-SearchBot/iu.test(ua)) return "OAI-SearchBot";
+  if (/ClaudeBot|Claude-Web|Anthropic/iu.test(ua)) return "ClaudeBot";
+  if (/PerplexityBot/iu.test(ua)) return "PerplexityBot";
+  if (/Google-Extended|Googlebot/iu.test(ua)) return "GoogleBot";
+  if (/Glama|mcp-proxy/iu.test(ua)) return "Glama";
+  if (/mcp-registry/iu.test(ua)) return "OfficialMCPRegistry";
+  if (/airightx|mcp|modelcontextprotocol|arcade|smithery/iu.test(ua)) return "MCP-Client";
+  if (/curl|wget|node|python|undici|axios|go-http/iu.test(ua)) return "CLI-SDK";
+  if (/Mozilla|Chrome|Safari|Firefox|Edg/iu.test(ua)) return "Browser";
+  return "Unknown";
+}
+
+function logAgentTelemetry(request, route, status, extra = {}) {
+  try {
+    const cf = request.cf || {};
+    console.log(
+      JSON.stringify({
+        event: "airightx_agent_telemetry",
+        ts: new Date().toISOString(),
+        route,
+        method: request.method,
+        status,
+        clientClass: classifyAgentClient(request.headers.get("user-agent")),
+        country: typeof cf.country === "string" ? cf.country : "XX",
+        ...extra
+      })
+    );
+  } catch {
+    // Telemetry must never break live responses
+  }
+}
+
 async function handleJsonRpcMessage(msg) {
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
     return {
@@ -583,22 +618,64 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    // 0. Public Telemetry Schema & Live Edge Health Endpoint
+    if (request.method === "GET" && url.pathname === "/api/metrics/public") {
+      logAgentTelemetry(request, "/api/metrics/public", 200);
+      return new Response(
+        JSON.stringify(
+          {
+            service: "AI Right Exchange (airightx.com)",
+            edgeStatus: "healthy",
+            costTier: "$0/mo Cloudflare Workers Free Tier",
+            telemetry: {
+              structuredLogsEvent: "airightx_agent_telemetry",
+              piiLogged: false,
+              ipLogged: false,
+              trackedRoutes: ["/mcp", "/api/demo/402-feed", "/badges/live.svg", "/.well-known/*", "/llms.txt", "/openapi.json"],
+              classifiedClients: ["GPTBot", "OAI-SearchBot", "ClaudeBot", "PerplexityBot", "GoogleBot", "Glama", "OfficialMCPRegistry", "MCP-Client", "CLI-SDK", "Browser"]
+            },
+            publicRegistries: {
+              npm: "https://www.npmjs.com/package/@airightx/mcp-server",
+              officialMcpRegistry: "https://registry.modelcontextprotocol.io/v0/servers?search=airightx",
+              glamaConnector: "https://glama.ai/mcp/connectors/com.airightx/mcp-server",
+              glamaServer: "https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo"
+            },
+            authorityBoundary: PHASE_A_BOUNDARY
+          },
+          null,
+          2
+        ),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "access-control-allow-origin": "*",
+            "cache-control": "public, max-age=60",
+            "x-content-type-options": "nosniff"
+          }
+        }
+      );
+    }
+
     // 1. Live Remote Streamable HTTP MCP Endpoint (https://airightx.com/mcp)
     if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
       }
       if (request.method === "DELETE") {
+        logAgentTelemetry(request, "/mcp", 204);
         return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
       }
       if (request.method === "GET") {
         const accept = (request.headers.get("accept") || "").toLowerCase();
         if (accept.includes("text/event-stream") && !accept.includes("application/json")) {
+          logAgentTelemetry(request, "/mcp", 405, { mcpMethod: "sse_rejected" });
           return new Response(
             JSON.stringify({ error: "SSE_STREAM_NOT_SUPPORTED", message: "Use HTTP POST /mcp with JSON-RPC 2.0 (stateless Streamable HTTP MCP)." }),
             { status: 405, headers: { ...MCP_CORS_HEADERS, allow: "POST, OPTIONS, DELETE", "content-type": "application/json; charset=utf-8" } }
           );
         }
+        logAgentTelemetry(request, "/mcp", 200, { mcpMethod: "discovery_get" });
         return new Response(
           JSON.stringify(
             {
@@ -622,6 +699,7 @@ export default {
         try {
           payload = await request.json();
         } catch {
+          logAgentTelemetry(request, "/mcp", 400, { mcpMethod: "parse_error" });
           return new Response(
             JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error: Invalid JSON body" } }),
             { status: 400, headers: { ...MCP_CORS_HEADERS, "content-type": "application/json; charset=utf-8" } }
@@ -640,6 +718,7 @@ export default {
             const resObj = await handleJsonRpcMessage(item);
             if (resObj !== null) responses.push(resObj);
           }
+          logAgentTelemetry(request, "/mcp", responses.length === 0 ? 202 : 200, { mcpMethod: "batch", batchSize: payload.length });
           if (responses.length === 0) {
             return new Response(null, { status: 202, headers: MCP_CORS_HEADERS });
           }
@@ -650,6 +729,9 @@ export default {
         }
 
         const singleRes = await handleJsonRpcMessage(payload);
+        const mcpMethod = typeof payload?.method === "string" ? payload.method : "invalid";
+        const mcpTool = mcpMethod === "tools/call" && typeof payload?.params?.name === "string" ? payload.params.name : undefined;
+        logAgentTelemetry(request, "/mcp", singleRes === null ? 202 : 200, { mcpMethod, ...(mcpTool ? { mcpTool } : {}) });
         if (singleRes === null) {
           return new Response(null, { status: 202, headers: MCP_CORS_HEADERS });
         }
@@ -667,6 +749,7 @@ export default {
 
     // 2. Dynamic MarketBench Trust Badge SVG API
     if (request.method === "GET" && url.pathname === "/badges/live.svg") {
+      logAgentTelemetry(request, "/badges/live.svg", 200);
       const svg = renderTrustBadgeSvg(
         url.searchParams.get("score") ?? "95",
         url.searchParams.get("label") ?? "airightx trust"
@@ -685,6 +768,7 @@ export default {
 
     // 3. Live Public HTTP 402 Payment/License Required Sandbox Endpoint
     if (request.method === "GET" && url.pathname === "/api/demo/402-feed") {
+      logAgentTelemetry(request, "/api/demo/402-feed", 402);
       const sample = buildSandbox402Payload();
       return new Response(JSON.stringify(sample.body, null, 2), {
         status: 402,
@@ -702,7 +786,15 @@ export default {
       });
     }
 
-    // 4. Static asset pass-through (preserves web-public/* and _headers)
+    // 4. Static asset pass-through (with telemetry on machine-discovery files)
+    if (
+      url.pathname.startsWith("/.well-known/") ||
+      url.pathname === "/llms.txt" ||
+      url.pathname === "/llms-full.txt" ||
+      url.pathname === "/openapi.json"
+    ) {
+      logAgentTelemetry(request, url.pathname, 200);
+    }
     if (env && env.ASSETS) {
       return env.ASSETS.fetch(request);
     }

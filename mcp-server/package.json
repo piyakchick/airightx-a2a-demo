@@ -1,6 +1,7 @@
 {
   "name": "@airightx/mcp-server",
-  "version": "0.2.0",
+  "version": "0.2.1",
+  "mcpName": "com.airightx/mcp-server",
   "description": "Official Model Context Protocol (MCP) server for AI Right Exchange (airightx.com): A2A rights discovery, HTTP 402 license probing, provenance lineage, deterministic quotes, MarketBench calibration & Quality Score reputation, and fail-closed security boundaries.",
   "type": "module",
   "license": "Apache-2.0",
