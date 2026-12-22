@@ -1,19 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.airightx/mcp-server",
-  "description": "Fail-closed A2A rights registry, HTTP 402 license discovery, deterministic quoting, provenance lineage, and MarketBench-inspired agent calibration/reputation MCP server for airightx.com.",
-  "status": "active",
-  "version": "0.2.0",
+  "title": "AI Right Exchange (airightx.com)",
+  "description": "A2A rights clearinghouse: HTTP 402 gates, MarketBench scores, 409 defense & $0 clearing.",
   "repository": {
     "url": "https://github.com/seoyeongjang/airightx-a2a-demo",
     "source": "github"
   },
+  "version": "0.2.1",
   "websiteUrl": "https://airightx.com",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@airightx/mcp-server",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "transport": {
         "type": "stdio"
       },
@@ -43,6 +43,12 @@
           "isSecret": false
         }
       ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://airightx.com/mcp"
     }
   ]
 }

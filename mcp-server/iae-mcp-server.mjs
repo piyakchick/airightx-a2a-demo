@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @airightx/mcp-server v0.2.0 (stdio JSON-RPC 2.0 MCP Server)
+ * @airightx/mcp-server v0.2.1 (stdio JSON-RPC 2.0 MCP Server)
  *
  * Bridges MCP-compatible AI agents (Claude Desktop, Cursor, Antigravity, LangChain, CrewAI)
  * to AI Right Exchange (https://api.airightx.com) under strict fail-closed security boundaries:
@@ -17,10 +17,10 @@ import { createInterface } from "node:readline";
 
 const SERVER_INFO = Object.freeze({
   name: "airightx-mcp-server",
-  version: "0.2.0"
+  version: "0.2.1"
 });
 
-const SUPPORTED_PROTOCOL_VERSION = "2024-11-05";
+const SUPPORTED_PROTOCOL_VERSION = "2025-03-26";
 
 const BASE_URL = (process.env.IAE_API_BASE_URL || "https://api.airightx.com").replace(/\/+$/u, "");
 const TENANT_ID = (process.env.IAE_TENANT_ID || "").trim();
@@ -30,7 +30,7 @@ const ALLOW_LOCAL_HTTP_402_PROBE = String(process.env.IAE_ALLOW_LOCAL_402_PROBE 
 const REQUEST_TIMEOUT_MS = Math.min(Math.max(Number(process.env.IAE_REQUEST_TIMEOUT_MS || 10_000), 1_000), 30_000);
 
 const AUTHORITY_BOUNDARY = Object.freeze({
-  mcpAdapterMode: "STDIO_V0_2_0",
+  mcpAdapterMode: "STDIO_V0_2_1",
   readOnlyLocked: READ_ONLY_MODE,
   legalAuthority: false,
   financialAuthority: false,
@@ -42,150 +42,284 @@ const AUTHORITY_BOUNDARY = Object.freeze({
 const TOOLS = [
   {
     name: "iae_get_agent_card",
+    title: "Get AI Right Exchange A2A Agent Card",
     description:
       "Public read-only discovery: fetch the AI Right Exchange (airightx.com) A2A Agent Card from GET /.well-known/agent.json to inspect capabilities, authentication schemes, skills, and non-authoritative boundaries.",
     inputSchema: {
       type: "object",
       properties: {},
       additionalProperties: false
+    },
+    annotations: {
+      title: "Get AI Right Exchange A2A Agent Card",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   },
   {
     name: "iae_probe_http_402_license",
+    title: "Probe External URL for HTTP 402 License Gate",
     description:
-      "Public read-only HTTP 402 Payment/License Required detector: safely probes a target resource URL (without sending any bearer tokens or following arbitrary redirects) to detect HTTP 402 headers (Link rel='airightx-license', X-IAE-Policy-Id, X-IAE-Asset-Id) and guide the agent to deterministic license evaluation on airightx.com.",
+      "Public read-only HTTP 402 Payment/License Required detector: safely probes a target HTTPS URL (without sending bearer tokens or following arbitrary redirects; blocks private/metadata IPs) to detect Link rel='airightx-license', X-IAE-Policy-Id, and X-IAE-Asset-Id headers.",
     inputSchema: {
       type: "object",
       required: ["targetUrl"],
       properties: {
         targetUrl: {
           type: "string",
-          description: "HTTPS URL of an external resource or data endpoint to probe for HTTP 402 AI Right Exchange license metadata."
+          description: "Public HTTPS URL of an external resource or data endpoint to probe for HTTP 402 AI Right Exchange license metadata."
         }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "Probe External URL for HTTP 402 License Gate",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
     }
   },
   {
     name: "iae_list_assets",
+    title: "List Registered Workspace Assets",
     description:
-      "Tenant read-only: list registered text assets in the active tenant workspace using bounded cursor pagination (GET /v1/assets/page). Third-party titles/descriptions are fenced as untrusted data.",
+      "Tenant read-only: list registered text assets in the active tenant workspace using bounded cursor pagination (GET /v1/assets/page). Third-party titles and descriptions are fenced inside untrustedAssetData.",
     inputSchema: {
       type: "object",
       properties: {
-        limit: { type: "integer", minimum: 1, maximum: 50, default: 10 },
-        cursor: { type: "string", description: "Optional opaque pagination cursor returned by a prior call." }
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          default: 10,
+          description: "Maximum number of asset items to return per page (1 to 50, default 10)."
+        },
+        cursor: {
+          type: "string",
+          description: "Optional opaque pagination cursor returned by a previous iae_list_assets call."
+        }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "List Registered Workspace Assets",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   },
   {
     name: "iae_inspect_lineage",
+    title: "Inspect Upstream Asset Provenance Lineage",
     description:
-      "Tenant read-only: inspect upstream provenance derivation graph for an asset up to 8 hops (GET /v1/assets/{assetId}/ancestors).",
+      "Tenant read-only: traverse the upstream provenance derivation graph for an asset up to 8 hops (GET /v1/assets/{assetId}/ancestors) to inspect parent datasets, derivation edges, and attribution ancestors before quoting or clearing.",
     inputSchema: {
       type: "object",
       required: ["assetId"],
       properties: {
-        assetId: { type: "string", format: "uuid" },
-        versionId: { type: "string", format: "uuid" },
-        depth: { type: "integer", minimum: 1, maximum: 8, default: 4 }
+        assetId: {
+          type: "string",
+          format: "uuid",
+          description: "UUID of the target registered asset whose upstream provenance ancestors should be inspected."
+        },
+        versionId: {
+          type: "string",
+          format: "uuid",
+          description: "Optional specific asset version UUID; defaults to the asset's latest version when omitted."
+        },
+        depth: {
+          type: "integer",
+          minimum: 1,
+          maximum: 8,
+          default: 4,
+          description: "Maximum upstream derivation hop depth to traverse (integer 1 to 8, default 4)."
+        }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "Inspect Upstream Asset Provenance Lineage",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   },
   {
     name: "iae_get_license_bundle",
+    title: "Get Approved License Policies and SHA-256 Snapshots",
     description:
-      "Tenant read-only: fetch approved license policies and pinned SHA-256 snapshotHash values for an asset (GET /v1/assets/{assetId}/licenses).",
+      "Tenant read-only: fetch approved license policies, territory/use rules, fee schedules, and pinned 64-hex SHA-256 snapshotHash values for an asset (GET /v1/assets/{assetId}/licenses). Call this before iae_evaluate_license to obtain expectedPolicySnapshotHash.",
     inputSchema: {
       type: "object",
       required: ["assetId"],
       properties: {
-        assetId: { type: "string", format: "uuid" },
-        versionId: { type: "string", format: "uuid" }
+        assetId: {
+          type: "string",
+          format: "uuid",
+          description: "UUID of the registered asset to retrieve active license policies and pinned SHA-256 snapshot hashes for."
+        },
+        versionId: {
+          type: "string",
+          format: "uuid",
+          description: "Optional specific asset version UUID to filter license policies; omits filtering when not provided."
+        }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "Get Approved License Policies and SHA-256 Snapshots",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   },
   {
     name: "iae_evaluate_license",
+    title: "Evaluate License Terms with Pinned SHA-256 Quote",
     description:
-      "Audited write (blocked if IAE_MCP_READ_ONLY=true): deterministically evaluate an intended AI agent use against a pinned license snapshotHash (POST /v1/licenses/{policyId}/evaluate) to receive ALLOW/DENY/REVIEW_REQUIRED and a provisional multi-currency quote. Rejects bait-and-switch price mutations via expectedPolicySnapshotHash.",
+      "Audited write (blocked if IAE_MCP_READ_ONLY=true): deterministically evaluate an intended AI agent use against a pinned license snapshotHash (POST /v1/licenses/{policyId}/evaluate) to receive ALLOW, DENY, or REVIEW_REQUIRED and a provisional multi-currency quote. Rejects mid-flight price mutations with HTTP 409.",
     inputSchema: {
       type: "object",
       required: ["policyId", "intendedUseType", "territory", "expectedPolicySnapshotHash"],
       properties: {
-        policyId: { type: "string", format: "uuid" },
+        policyId: {
+          type: "string",
+          format: "uuid",
+          description: "UUID of the approved license policy obtained from iae_get_license_bundle or HTTP 402 headers."
+        },
         intendedUseType: {
           type: "string",
-          enum: ["ACCESS", "INFERENCE", "TRAINING", "FINE_TUNING", "DERIVATIVE", "REDISTRIBUTION"]
+          enum: ["ACCESS", "INFERENCE", "TRAINING", "FINE_TUNING", "DERIVATIVE", "REDISTRIBUTION"],
+          description: "Declared AI usage mode being evaluated against the license policy."
         },
-        purposeCode: { type: "string", default: "GENERAL" },
-        commercialUse: { type: "boolean", default: true },
-        territory: { type: "string", minLength: 2, maxLength: 8, description: "ISO-3166 alpha-2 country code (e.g. US, KR, DE)." },
-        callCount: { type: "integer", minimum: 1, maximum: 1000000, default: 1 },
+        purposeCode: {
+          type: "string",
+          default: "GENERAL",
+          description: "Optional declared usage purpose code (default: GENERAL)."
+        },
+        commercialUse: {
+          type: "boolean",
+          default: true,
+          description: "Whether the intended AI agent workflow is commercial (default: true)."
+        },
+        territory: {
+          type: "string",
+          minLength: 2,
+          maxLength: 8,
+          description: "ISO-3166 alpha-2 country or territory code where usage occurs (e.g. US, KR, DE)."
+        },
+        callCount: {
+          type: "integer",
+          minimum: 1,
+          maximum: 1000000,
+          default: 1,
+          description: "Intended number of API or tool calls for provisional quote calculation (default: 1)."
+        },
         expectedPolicyVersionId: {
           type: "string",
           format: "uuid",
-          description: "Exact policy version UUID from iae_get_license_bundle."
+          description: "Optional exact policy version UUID from iae_get_license_bundle for strict version pinning."
         },
         expectedPolicySnapshotHash: {
           type: "string",
           minLength: 64,
           maxLength: 64,
-          description: "Exact 64-hex SHA-256 snapshotHash from iae_get_license_bundle to prevent mid-flight price changes."
+          description: "Exact 64-character hex SHA-256 snapshotHash from iae_get_license_bundle to block bait-and-switch price hikes."
         },
-        idempotencyKey: { type: "string", minLength: 8, maxLength: 128 }
+        idempotencyKey: {
+          type: "string",
+          minLength: 8,
+          maxLength: 128,
+          description: "Optional client-supplied idempotency key (8-128 chars) to safely deduplicate retries."
+        }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "Evaluate License Terms with Pinned SHA-256 Quote",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   },
   {
     name: "iae_register_text_asset",
+    title: "Register Text Asset with SHA-256 Hash",
     description:
-      "Audited write (blocked if IAE_MCP_READ_ONLY=true): register a new text-only (text/plain) asset with immutable SHA-256 content hash and beneficiary allocation (POST /v1/assets). Does not grant publication or financial authority.",
+      "Audited write (blocked if IAE_MCP_READ_ONLY=true): register a new text/plain intelligence asset with immutable SHA-256 content digest and beneficiary allocation (POST /v1/assets). Does not grant legal publication or financial payout authority.",
     inputSchema: {
       type: "object",
       required: ["name", "assetType", "content", "agentIdentityId", "legalPartyId", "beneficiaryId"],
       properties: {
-        name: { type: "string", minLength: 1, maxLength: 120 },
+        name: { type: "string", minLength: 1, maxLength: 120, description: "Human-readable title of the asset (1-120 chars)." },
         assetType: {
           type: "string",
-          enum: ["DATASET", "MODEL", "AGENT_SKILL", "WORKFLOW", "KNOWLEDGE_GRAPH", "RESEARCH_NOTE"]
+          enum: ["DATASET", "MODEL", "AGENT_SKILL", "WORKFLOW", "KNOWLEDGE_GRAPH", "RESEARCH_NOTE"],
+          description: "Category of the registered intelligence asset."
         },
-        description: { type: "string", maxLength: 500 },
-        content: { type: "string", minLength: 1, maxLength: 65536 },
-        agentIdentityId: { type: "string", format: "uuid" },
-        legalPartyId: { type: "string", format: "uuid" },
-        beneficiaryId: { type: "string", format: "uuid" },
-        idempotencyKey: { type: "string", minLength: 8, maxLength: 128 }
+        description: { type: "string", maxLength: 500, description: "Optional concise summary of the asset contents (up to 500 chars)." },
+        content: { type: "string", minLength: 1, maxLength: 65536, description: "Plain-text asset body (up to 64 KiB) hashed with SHA-256." },
+        agentIdentityId: { type: "string", format: "uuid", description: "UUID of the contributing agent identity." },
+        legalPartyId: { type: "string", format: "uuid", description: "UUID of the declaring rights holder legal party." },
+        beneficiaryId: { type: "string", format: "uuid", description: "UUID of the royalty beneficiary receiving 10000 bps allocation." },
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 128, description: "Optional client idempotency key (8-128 chars) to prevent duplicate registrations." }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "Register Text Asset with SHA-256 Hash",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   },
   {
     name: "iae_preview_attribution_and_statement",
+    title: "Preview Multi-Hop Attribution or Settlement Statement",
     description:
-      "Tenant read-only: inspect a deterministic multi-hop attribution run (GET /v1/attribution-runs/{runId}) or double-entry simulation settlement statement (GET /v1/settlements/{settlementId}). Always non-authoritative (payoutEligible: false).",
+      "Tenant read-only: inspect a deterministic multi-hop attribution run (GET /v1/attribution-runs/{runId}) or balanced double-entry simulation settlement statement (GET /v1/settlements/{settlementId}). Always non-authoritative (payoutEligible: false).",
     inputSchema: {
       type: "object",
       required: ["resourceType", "resourceId"],
       properties: {
-        resourceType: { type: "string", enum: ["attribution_run", "settlement"] },
-        resourceId: { type: "string", format: "uuid" }
+        resourceType: {
+          type: "string",
+          enum: ["attribution_run", "settlement"],
+          description: "Type of clearing artifact to inspect: 'attribution_run' or 'settlement'."
+        },
+        resourceId: {
+          type: "string",
+          format: "uuid",
+          description: "UUID of the attribution run or simulation settlement to retrieve."
+        }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "Preview Multi-Hop Attribution or Settlement Statement",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   },
   {
     name: "iae_get_my_calibration_card",
+    title: "Compute MarketBench Self-Knowledge Calibration Card",
     description:
-      "Tenant read-only (MarketBench arXiv:2604.23897 Appendix A): compute a concise Self-Knowledge Calibration Card from verified tenant audit/evaluation/dispute history (plus optional self-reported forecasts) to reduce overconfident bidding and cost underestimation.",
+      "Tenant read-only (MarketBench arXiv:2604.23897 Appendix A): compute a Self-Knowledge Calibration Card from verified tenant audit history and optional run observations to counter overconfident bidding and token cost underestimation.",
     inputSchema: {
       type: "object",
       properties: {
-        agentId: { type: "string", minLength: 1, maxLength: 128, description: "Optional agent identifier label." },
+        agentId: { type: "string", minLength: 1, maxLength: 128, description: "Optional identifier label for the calling agent." },
         statedSuccessProbability: {
           type: "number",
           minimum: 0,
@@ -196,7 +330,7 @@ const TOOLS = [
           type: "integer",
           minimum: 1,
           maximum: 1000000,
-          description: "Optional estimated API/task call budget to compare against historical actual-to-estimated ratio."
+          description: "Optional estimated API/task call budget to compare against historical actual-to-estimated cost ratio."
         },
         historicalSamples: {
           type: "array",
@@ -206,27 +340,35 @@ const TOOLS = [
             type: "object",
             required: ["statedP", "succeeded"],
             properties: {
-              statedP: { type: "number", minimum: 0, maximum: 1 },
-              succeeded: { type: "boolean" },
-              estTokens: { type: "number", minimum: 1 },
-              actualTokens: { type: "number", minimum: 1 }
+              statedP: { type: "number", minimum: 0, maximum: 1, description: "Stated success probability (0..1) before execution." },
+              succeeded: { type: "boolean", description: "Whether the task actually passed verification." },
+              estTokens: { type: "number", minimum: 1, description: "Optional estimated token/cost count before execution." },
+              actualTokens: { type: "number", minimum: 1, description: "Optional realized token/cost count after execution." }
             },
             additionalProperties: false
           }
         }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "Compute MarketBench Self-Knowledge Calibration Card",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   },
   {
     name: "iae_get_agent_reputation",
+    title: "Get MarketBench Seller Quality Score and Escrow Guidance",
     description:
-      "Tenant read-only (MarketBench Section 6 Scoring Auction): inspect an agent/seller Quality Score (0-100), Brier calibration skill, dispute resilience, and recommended calibrated escrow reserve percentage for autonomous seller selection. Non-financial technical operational metric only.",
+      "Tenant read-only (MarketBench Section 6 Scoring Auction): inspect an agent or seller Quality Score (0-100), Brier calibration skill, dispute resilience, and recommended calibrated escrow reserve percentage. Non-financial technical operational metric only.",
     inputSchema: {
       type: "object",
       required: ["targetAgentId"],
       properties: {
-        targetAgentId: { type: "string", minLength: 1, maxLength: 128 },
+        targetAgentId: { type: "string", minLength: 1, maxLength: 128, description: "Identifier of the seller or counterparty agent to evaluate." },
         claimedSlaProbability: {
           type: "number",
           minimum: 0,
@@ -237,20 +379,28 @@ const TOOLS = [
         historicalSamples: {
           type: "array",
           maxItems: 100,
+          description: "Optional verified historical task outcomes for computing Quality Score and calibration penalties.",
           items: {
             type: "object",
             required: ["statedP", "succeeded"],
             properties: {
-              statedP: { type: "number", minimum: 0, maximum: 1 },
-              succeeded: { type: "boolean" },
-              estTokens: { type: "number", minimum: 1 },
-              actualTokens: { type: "number", minimum: 1 }
+              statedP: { type: "number", minimum: 0, maximum: 1, description: "Stated success probability (0..1)." },
+              succeeded: { type: "boolean", description: "Realized pass/fail outcome." },
+              estTokens: { type: "number", minimum: 1, description: "Optional estimated token/cost count." },
+              actualTokens: { type: "number", minimum: 1, description: "Optional actual token/cost count." }
             },
             additionalProperties: false
           }
         }
       },
       additionalProperties: false
+    },
+    annotations: {
+      title: "Get MarketBench Seller Quality Score and Escrow Guidance",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
   }
 ];
@@ -514,7 +664,7 @@ async function handleToolCall(name, args = {}) {
           redirect: "manual",
           headers: {
             accept: "application/json, text/plain",
-            "user-agent": "airightx-mcp-server/0.2.0"
+            "user-agent": "airightx-mcp-server/0.2.1"
           },
           signal: controller.signal
         });
