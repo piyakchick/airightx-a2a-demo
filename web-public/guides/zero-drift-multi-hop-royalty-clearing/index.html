@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zero-Drift Multi-Hop AI Royalty Clearing — AI right</title>
+  <meta name="description" content="How airightx.com solves multi-hop AI royalty attribution without floating-point rounding drift using Largest-Remainder integer math, DAG cycle guards, and double-entry dispute reversals." />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Zero-Drift Multi-Hop AI Royalty Clearing: LRM Integer Math &amp; Double-Entry Reversals" />
+  <meta property="og:description" content="Why IEEE-754 floats break agent marketplaces and how airightx.com clears USD/KRW/EUR splits across 8 derivation hops with $0.00 drift." />
+  <meta property="og:image" content="https://airightx.com/assets/airightx-og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Integer Math, SHA-256 Pinning & Double-Entry Reversals",
+    "url": "https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/",
+    "datePublished": "2026-12-22",
+    "author": { "@type": "Organization", "name": "AI Right Exchange (airightx.com)", "url": "https://airightx.com" },
+    "about": ["Double-Entry Accounting", "Royalty Attribution", "Provenance DAG", "Largest Remainder Method", "AI Agents"]
+  }
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; background: #070b14; color: #e2e8f0; line-height: 1.72; padding: 0 20px 72px; }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; border-bottom: 1px solid #1e293b; flex-wrap: wrap; gap: 10px; }
+    header a { color: #94a3b8; text-decoration: none; font-size: 0.9rem; margin-left: 14px; }
+    header a:hover { color: #38bdf8; }
+    .brand { font-weight: 800; color: #f8fafc; margin-left: 0 !important; font-size: 1.1rem; }
+    .tag { display: inline-block; margin-top: 30px; font-family: ui-monospace, monospace; font-size: 0.8rem; color: #7dd3fc; background: rgba(56,189,248,0.14); padding: 4px 10px; border-radius: 999px; }
+    h1 { font-size: 2.15rem; line-height: 1.22; margin: 14px 0 16px; letter-spacing: -0.025em; }
+    h2 { font-size: 1.38rem; margin: 36px 0 12px; color: #f8fafc; }
+    p { color: #cbd5e1; margin-bottom: 16px; }
+    pre { background: #020617; border: 1px solid #1e293b; border-radius: 10px; padding: 16px; overflow-x: auto; font-size: 0.84rem; color: #7dd3fc; margin: 14px 0 18px; }
+    .cta { margin-top: 34px; background: #0f172a; border: 1px solid #26344f; border-radius: 14px; padding: 22px; }
+    a.link { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/">AI right · airightx.com</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/guides/marketbench-ai-agent-markets/">MarketBench Guide</a>
+        <a href="/guides/http-402-ai-crawler-monetization/">HTTP 402 Guide</a>
+      </nav>
+    </header>
+
+    <span class="tag">SYSTEMS &amp; LEDGER ARCHITECTURE · DOUBLE_ENTRY_MINOR_V1</span>
+    <h1>Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Math &amp; Double-Entry Reversals</h1>
+    <p>
+      Simple 1-to-1 AI API billing is solved. The hard problem in an Agent-to-Agent economy is <strong>multi-hop derivative value</strong>:
+      Agent A publishes primary data → Agent B translates &amp; structures it → Agent C builds a forecasting skill → Agent D buys 10 inference calls for <code>$100.01</code> (or <code>₩100,003</code>, or <code>€77.77</code>).
+    </p>
+    <p>
+      If you compute those splits with floating-point numbers, rounding drift immediately breaks audit invariants (<code>SUM(CREDIT) != DEBIT</code>), and cyclic derivations can cause infinite royalty loops.
+    </p>
+
+    <h2>How airightx.com Enforces 4 Mathematical Invariants</h2>
+    <pre>1. Cycle-Free Provenance DAG (up to 8 hops):
+   POST /v1/derivations rejects any cycle immediately with HTTP 409 GRAPH_CYCLE.
+
+2. Deterministic Largest-Remainder Integer Allocation (LARGEST_REMAINDER_ASCII_V1):
+   Every pool is stored in integer minor units (cents / won).
+   Remainders are distributed strictly by descending fractional remainder,
+   tie-broken deterministically by ASCII beneficiary ID → 0-cent drift guaranteed.
+
+3. Balanced Double-Entry Ledger (DOUBLE_ENTRY_MINOR_V1):
+   DEBIT  ROYALTY_ACCRUAL_SIMULATION     750 minor ($7.50)
+   CREDIT BENEFICIARY_A (40%)            300 minor ($3.00)
+   CREDIT BENEFICIARY_B (60%)            450 minor ($4.50)
+   → Verified: SUM(DEBIT) == SUM(CREDIT) == 750 (drift = 0)
+
+4. Automated Dispute Isolation &amp; Reversals:
+   - Opening a dispute posts a DISPUTE_HOLD reserve entry.
+   - Decision REJECT → emits exactly 1 reversal (releases hold).
+   - Decision ACCEPT → emits exactly 2 reversals (releases hold + voids accrual).</pre>
+
+    <h2>Micropayment Unit Economics: Why Phase C Uses Net-Batching</h2>
+    <p>
+      Running a $0.10 AI tool call directly through a $0.30 + 2.9% card rail loses money on every call.
+      In Phase C (commercial clearing), <code>airightx.com</code> keeps real-time clearing inside the integer minor-unit ledger backed by prepaid buyer wallets and periodic batch payouts via Stripe Connect, compressing payment rail overhead below ~1.8%.
+      <em>(Current Phase A pilot runs strictly at 0% platform fee with <code>financialAuthority: false</code> and <code>payoutEligible: false</code>.)</em>
+    </p>
+
+    <div class="cta">
+      <strong>Inspect the architecture &amp; run the 6-step local clearing demo:</strong>
+      <p style="margin-top:8px;margin-bottom:0;">
+        View the full diagram at <a class="link" href="/assets/airightx-architecture-en.png">airightx-architecture-en.png</a> or clone
+        <a class="link" href="https://github.com/seoyeongjang/airightx-a2a-demo">github.com/seoyeongjang/airightx-a2a-demo</a> and run <code>node examples/standalone-a2a-demo.mjs</code>.
+      </p>
+    </div>
+  </div>
+</body>
+</html>

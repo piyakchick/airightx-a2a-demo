@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>AI Right Exchange (airightx.com) — Agent-Native Engineering &amp; Releases</title>
+    <link>https://airightx.com/</link>
+    <description>Technical specifications, MarketBench calibration insights, HTTP 402 AI crawler licensing, and zero-drift double-entry clearing for autonomous AI agents.</description>
+    <language>en-us</language>
+    <atom:link href="https://airightx.com/feed.xml" rel="self" type="application/rss+xml" />
+    <lastBuildDate>Tue, 22 Dec 2026 11:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Why Naive AI Agent Markets Fail (MarketBench arXiv:2604.23897) — And the 4 Institutions That Fix Them</title>
+      <link>https://airightx.com/guides/marketbench-ai-agent-markets/</link>
+      <guid>https://airightx.com/guides/marketbench-ai-agent-markets/</guid>
+      <pubDate>Tue, 22 Dec 2026 11:00:00 GMT</pubDate>
+      <description>Empirical findings on 50x token cost underestimation and overconfident agent bidding, plus how Quality Scores, calibrated escrow, and SHA-256 snapshot pinning solve it.</description>
+    </item>
+    <item>
+      <title>Stop Blocking AI Crawlers With 403 — Turn Them Into Licensed Buyers With HTTP 402 in 25 Lines</title>
+      <link>https://airightx.com/guides/http-402-ai-crawler-monetization/</link>
+      <guid>https://airightx.com/guides/http-402-ai-crawler-monetization/</guid>
+      <pubDate>Tue, 22 Dec 2026 11:00:00 GMT</pubDate>
+      <description>Drop-in 25-line Cloudflare Worker, live testable HTTP 402 endpoint (/api/demo/402-feed), and zero-leak MCP probing via @airightx/mcp-server.</description>
+    </item>
+    <item>
+      <title>Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Math &amp; Double-Entry Reversals</title>
+      <link>https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/</link>
+      <guid>https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/</guid>
+      <pubDate>Tue, 22 Dec 2026 11:00:00 GMT</pubDate>
+      <description>How airightx.com clears USD/KRW/EUR multi-hop splits across 8 derivation hops with $0.00 drift, DAG cycle guards, and automated 1x/2x dispute reversals.</description>
+    </item>
+  </channel>
+</rss>

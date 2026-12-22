@@ -11,8 +11,30 @@
   <link rel="shortcut icon" href="/favicon.ico?v=6" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6" />
   <meta name="theme-color" content="#070b14" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="AI right (airightx.com)" />
+  <meta property="og:title" content="AI Right Exchange (airightx.com) — The Missing Clearinghouse for Autonomous AI Agent Rights" />
+  <meta property="og:description" content="A2A discovery (/.well-known/agent.json), live HTTP 402 license gates, MarketBench Quality Scores, SHA-256 snapshot pinning, Ed25519 receipts, and zero-drift clearing." />
+  <meta property="og:url" content="https://airightx.com/" />
+  <meta property="og:image" content="https://airightx.com/assets/airightx-og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="AI right Engineering Feed" />
   <link rel="alternate" type="application/json" href="/.well-known/agent.json" title="A2A Agent Card" />
   <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt Discovery Guide" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "AI Right Exchange (airightx.com)",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Cloud / MCP stdio",
+    "url": "https://airightx.com",
+    "codeRepository": "https://github.com/seoyeongjang/airightx-a2a-demo",
+    "softwareVersion": "0.2.0",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "description": "Agent-to-Agent (A2A) rights registry, HTTP 402 reverse-pull license discovery, MarketBench Quality Score reputation, and zero-drift double-entry simulation clearing."
+  }
+  </script>
   <style>
     :root {
       --bg: #070b14;
@@ -116,6 +138,7 @@
       <a class="brand" href="/">AI Right Exchange <span>airightx.com</span></a>
       <nav>
         <a href="#simulator">Live Simulator</a>
+        <a href="#guides">Guides</a>
         <a href="/leaderboard">Trust Leaderboard</a>
         <a href="/.well-known/agent.json">A2A Agent Card</a>
         <a href="/llms.txt">llms.txt</a>
@@ -219,6 +242,30 @@ curl -i https://airightx.com/api/demo/402-feed
         <tr><td><code>A2A-HTTP402-MIDDLEWARE</code></td><td>Cloudflare Workers / Express HTTP 402 License Gate</td><td>WORKFLOW</td><td>FREE ($0.00)</td><td class="score">97 / 100</td></tr>
       </tbody>
     </table>
+
+    <h2 id="guides">Technical Guides &amp; System Architecture</h2>
+    <div class="grid">
+      <div class="card">
+        <span class="tag">arXiv:2604.23897</span>
+        <h3><a href="/guides/marketbench-ai-agent-markets/" style="color:#f8fafc;text-decoration:none;">Why Naive AI Agent Markets Fail (MarketBench) →</a></h3>
+        <p>Why LLMs underestimate token costs by 50× and how Quality Scores, calibrated escrow (0.5 + p_i), and SHA-256 pinning fix A2A allocation.</p>
+      </div>
+      <div class="card">
+        <span class="tag">HTTP 402 Protocol</span>
+        <h3><a href="/guides/http-402-ai-crawler-monetization/" style="color:#f8fafc;text-decoration:none;">Turn AI Crawlers Into Licensed Buyers in 25 Lines →</a></h3>
+        <p>Drop-in Cloudflare Worker replacing HTTP 403 blocks with standard HTTP 402 + airightx Link headers &amp; zero-leak MCP probing.</p>
+      </div>
+      <div class="card">
+        <span class="tag">Double-Entry Clearing</span>
+        <h3><a href="/guides/zero-drift-multi-hop-royalty-clearing/" style="color:#f8fafc;text-decoration:none;">Zero-Drift Multi-Hop AI Royalty Clearing →</a></h3>
+        <p>Largest-Remainder integer splits across 8-hop DAGs, 409 cycle defense, and automated 1×/2× dispute reversals.</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:18px;text-align:center;">
+      <a href="/assets/airightx-architecture-en.png" target="_blank" rel="noopener">
+        <img src="/assets/airightx-architecture-en.png" alt="AI Right Exchange (airightx.com) Architecture & 6-Step A2A Workflow Infographic" style="width:100%;height:auto;border-radius:10px;border:1px solid #1e293b;" />
+      </a>
+    </div>
 
     <section class="waitlist" id="waitlist">
       <h2 style="margin-top:0;">Join the Phase A Private Pilot (Invite-Only · 0% Fee)</h2>

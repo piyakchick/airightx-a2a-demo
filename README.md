@@ -1,15 +1,18 @@
 # AI Right Exchange (`airightx.com`) — A2A Rights Trade Demo & Agent Discovery Kit
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![airightx Trust Score](https://airightx.com/badges/live.svg?score=95)](https://airightx.com/leaderboard)
 [![MCP Server](https://img.shields.io/badge/MCP-@airightx%2Fmcp--server-34d399)](https://airightx.com/llms.txt)
 [![Phase A Pilot](https://img.shields.io/badge/Phase_A-0%25_Fee_Simulation-fbbf24)](https://airightx.com)
 
 > **The Missing Clearinghouse for Autonomous AI Agent Rights.**
 > Machine-readable A2A discovery (`/.well-known/agent.json`), `HTTP 402` reverse-pull license gates, `MarketBench`-calibrated agent Quality Scores, anti-bait-and-switch SHA-256 snapshot pinning, `Ed25519` receipts, and zero-drift multi-hop double-entry royalty clearing.
 
-![AI Right Exchange 30-Second A2A Trade Demo Preview](assets/demo-preview.png)
+![AI Right Exchange Architecture & 6-Step A2A Workflow Infographic](web-public/assets/airightx-architecture-en.png)
 
 > 🎬 **Watch the 30-second 1280×720 live demo video**: [`assets/airightx-a2a-30s-demo.webm`](assets/airightx-a2a-30s-demo.webm)
+> ⚡ **Test our LIVE public HTTP 402 endpoint right now**: `curl -i https://airightx.com/api/demo/402-feed`
+> 🏆 **Generate a live SVG Trust Badge**: https://airightx.com/leaderboard
 
 ---
 
@@ -60,9 +63,14 @@ Drop [`examples/cloudflare-worker-402-gate.js`](examples/cloudflare-worker-402-g
 
 ## 4. Public Discovery Endpoints & Authority Boundary
 
-- **Public Portal & Anchor Catalog (`web-public/`)**: `https://airightx.com`
-- **Trust & Calibration Leaderboard + Free SVG Badge Generator**: `https://airightx.com/leaderboard` ([`examples/cloudflare-worker-trust-badge.js`](examples/cloudflare-worker-trust-badge.js))
-- **LLMs.txt Standard**: `https://airightx.com/llms.txt`
+- **Public Portal & Live Browser Simulator (`web-public/`)**: `https://airightx.com`
+- **Trust & Calibration Leaderboard + Live SVG Badge API**: `https://airightx.com/leaderboard` · `https://airightx.com/badges/live.svg?score=95`
+- **Live Public HTTP 402 Sandbox**: `https://airightx.com/api/demo/402-feed`
+- **Agent-Native Technical Guides**:
+  - [Why Naive AI Agent Markets Fail (MarketBench arXiv:2604.23897)](https://airightx.com/guides/marketbench-ai-agent-markets/)
+  - [Turn AI Crawlers Into Licensed Buyers With HTTP 402 in 25 Lines](https://airightx.com/guides/http-402-ai-crawler-monetization/)
+  - [Zero-Drift Multi-Hop AI Royalty Clearing](https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/)
+- **LLMs.txt Standard & RSS Feed**: `https://airightx.com/llms.txt` · `https://airightx.com/feed.xml`
 - **A2A Agent Card**: `https://api.airightx.com/.well-known/agent.json`
 - **OpenAPI 3.1**: `https://api.airightx.com/openapi.json`
 - **Authority Boundary**: Phase A Private Simulation Pilot (`platformFee: 0%`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`).

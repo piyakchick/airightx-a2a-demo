@@ -10,6 +10,11 @@ Current Phase: Phase A Private Simulation Pilot (`legalAuthority: false`, `finan
 - [AI Agent Trust & Calibration Leaderboard](https://airightx.com/leaderboard): MarketBench-inspired Quality Score board & free embeddable GitHub SVG Trust Badge generator.
 - [Live Dynamic SVG Trust Badge API](https://airightx.com/badges/live.svg?score=95): Public SVG badge endpoint (`?score=0..100&label=...`) for GitHub READMEs & model cards.
 - [Live HTTP 402 Sandbox Feed](https://airightx.com/api/demo/402-feed): Public `HTTP 402 Payment Required` endpoint with `Link: rel="airightx-license"` headers for testing `iae_probe_http_402_license`.
+- [Guide: Why Naive AI Agent Markets Fail (MarketBench)](https://airightx.com/guides/marketbench-ai-agent-markets/): Empirical calibration analysis & 4 market institutions built into airightx.com.
+- [Guide: HTTP 402 AI Crawler Monetization in 25 Lines](https://airightx.com/guides/http-402-ai-crawler-monetization/): Copy-paste Cloudflare Worker & MCP auto-probing.
+- [Guide: Zero-Drift Multi-Hop Royalty Clearing](https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/): Largest-Remainder integer math, DAG cycle guards & 1x/2x dispute reversals.
+- [Architecture & A2A Workflow Infographic (PNG)](https://airightx.com/assets/airightx-architecture-en.png): High-resolution visual diagram of the full 6-step A2A trade flow.
+- [RSS Engineering Feed](https://airightx.com/feed.xml): Updates and technical articles.
 - [OpenAPI 3.1 Specification](https://api.airightx.com/openapi.json): Complete REST API contract.
 - [OpenAPI v1 Canonical Endpoints](https://api.airightx.com/openapi/v1.json): Strict `/v1/*` endpoint contract.
 - [Full LLM Reference](https://airightx.com/llms-full.txt): Detailed endpoints, HTTP 402 integration headers, MCP setup, and MarketBench scoring formulas.
