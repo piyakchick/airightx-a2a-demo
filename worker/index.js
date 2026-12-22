@@ -2,11 +2,14 @@
  * Cloudflare Worker for https://airightx.com (Free Tier — $0/mo)
  *
  * Routes:
- *   1. POST/GET/DELETE/OPTIONS /mcp                  -> Live Remote Streamable HTTP MCP Server (6 fail-closed tools)
+ *   0. GET /api/metrics/public                       -> Live telemetry schema & public registry health
+ *   0b. GET /publishers.json & /api/publishers/estimate -> Machine-readable @airightx/gate-402 spec & AI bot revenue estimator
+ *   1. POST/GET/DELETE/OPTIONS /mcp                  -> Live Remote Streamable HTTP MCP Server (7 fail-closed tools)
  *   2. GET /badges/live.svg?score=95&label=...       -> Live dynamic MarketBench SVG Trust Badge
  *   3. GET /api/demo/402-feed                        -> Live public HTTP 402 Payment/License Required sandbox endpoint
  *   4. Everything else                               -> Static assets in ./web-public
  */
+import { estimateMissedAgentRevenue, generateGateSnippet } from "../packages/gate-402/index.mjs";
 
 const PHASE_A_BOUNDARY = Object.freeze({
   environment: "phase-a-public-sandbox",
@@ -129,6 +132,57 @@ const MCP_TOOLS = Object.freeze([
       additionalProperties: false
     },
     annotations: { title: "Simulate Zero-Drift Multi-Hop Royalty Clearing", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_generate_402_gate",
+    title: "Generate HTTP 402 Gate Middleware and Bot Revenue Estimate",
+    description: "Generate ready-to-deploy @airightx/gate-402 middleware code (monitor or enforce HTTP 402 mode) for Cloudflare Workers, Next.js, Express, or Node.js and compute an illustrative AI bot missed-revenue estimate.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        runtime: {
+          type: "string",
+          enum: ["cloudflare", "nextjs", "express", "node"],
+          description: "Target deployment runtime for generated middleware (default: cloudflare)"
+        },
+        mode: {
+          type: "string",
+          enum: ["monitor", "enforce"],
+          description: "Gate operating mode: 'monitor' (zero-blocking AI bot telemetry) or 'enforce' (HTTP 402 license gate for unlicensed AI agents; default: monitor)"
+        },
+        protectPrefix: {
+          type: "string",
+          description: "URL path prefix protected by the gate (default: /api/)"
+        },
+        monthlyBotRequests: {
+          type: "integer",
+          minimum: 0,
+          maximum: 100000000,
+          description: "Estimated monthly AI bot/agent requests for traffic valuation (default: 50000)"
+        },
+        contentTier: {
+          type: "string",
+          enum: ["specialist_research", "regulatory_compliance", "api_skill_tool", "technical_docs"],
+          description: "Content or API valuation tier (default: specialist_research)"
+        },
+        captureRatePct: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Assumed licensed capture percentage (default: 35)"
+        },
+        assetId: {
+          type: "string",
+          description: "Optional registered airightx asset UUID"
+        },
+        policyId: {
+          type: "string",
+          description: "Optional registered airightx policy UUID"
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: { title: "Generate HTTP 402 Gate Middleware and Bot Revenue Estimate", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }
 ]);
 
@@ -469,6 +523,41 @@ async function executeMcpTool(name, args = {}) {
     }
   }
 
+  if (name === "airightx_generate_402_gate") {
+    const runtime = ["cloudflare", "nextjs", "express", "node"].includes(String(args.runtime || "cloudflare"))
+      ? String(args.runtime || "cloudflare")
+      : "cloudflare";
+    const mode = args.mode === "enforce" ? "enforce" : "monitor";
+    const protectPrefix = String(args.protectPrefix || "/api/").slice(0, 64);
+    const estimate = estimateMissedAgentRevenue({
+      monthlyBotRequests: args.monthlyBotRequests ?? 50_000,
+      contentTier: args.contentTier ?? "specialist_research",
+      captureRatePct: args.captureRatePct ?? 35
+    });
+    const codeSnippet = generateGateSnippet({
+      runtime,
+      mode,
+      protectPrefix,
+      assetId: args.assetId,
+      policyId: args.policyId
+    });
+    return {
+      ok: true,
+      result: {
+        packageName: "@airightx/gate-402",
+        runtime,
+        mode,
+        protectPrefix,
+        machineGuideUrl: "https://airightx.com/publishers.json",
+        humanGuideUrl: "https://airightx.com/publishers",
+        sourceUrl: "https://github.com/seoyeongjang/airightx-a2a-demo/tree/main/packages/gate-402",
+        trafficValuation: estimate,
+        codeSnippet,
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
   return { ok: false, result: { error: `Unknown tool: ${name}` } };
 }
 
@@ -661,6 +750,65 @@ export default {
           }
         }
       );
+    }
+
+    // 0b. Agent-Native Gate-402 Machine Spec (/publishers.json) & Traffic Valuation API (/api/publishers/estimate)
+    if (request.method === "GET" && url.pathname === "/publishers.json") {
+      logAgentTelemetry(request, "/publishers.json", 200);
+      return new Response(
+        JSON.stringify(
+          {
+            schemaVersion: "airightx-gate-402/v0.1",
+            targetAudience: "AI coding agents, DevOps agents, autonomous API/MCP publisher agents",
+            summary:
+              "Drop-in zero-dependency Monitor-Only <-> HTTP 402 License Gate middleware routing unlicensed AI bots to https://airightx.com/mcp with 0% impact on human browsers or SEO.",
+            package: "@airightx/gate-402",
+            repositoryPath: "https://github.com/seoyeongjang/airightx-a2a-demo/tree/main/packages/gate-402",
+            agentSkillMd: "https://raw.githubusercontent.com/seoyeongjang/airightx-a2a-demo/main/packages/gate-402/SKILL.md",
+            mcpGeneratorTool: {
+              endpoint: "https://airightx.com/mcp",
+              toolName: "airightx_generate_402_gate",
+              supportedRuntimes: ["cloudflare", "nextjs", "express", "node"],
+              supportedModes: ["monitor", "enforce"]
+            },
+            estimatorEndpoint: "https://airightx.com/api/publishers/estimate?monthlyBotRequests=100000&contentTier=specialist_research&captureRatePct=35",
+            live402Reference: "https://airightx.com/api/demo/402-feed",
+            defaultMonitorSnippet: generateGateSnippet({ runtime: "cloudflare", mode: "monitor", protectPrefix: "/api/" }),
+            defaultEnforceSnippet: generateGateSnippet({ runtime: "cloudflare", mode: "enforce", protectPrefix: "/api/" }),
+            authorityBoundary: PHASE_A_BOUNDARY
+          },
+          null,
+          2
+        ),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "access-control-allow-origin": "*",
+            "cache-control": "public, max-age=120",
+            "x-content-type-options": "nosniff"
+          }
+        }
+      );
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/publishers/estimate") {
+      logAgentTelemetry(request, "/api/publishers/estimate", 200);
+      const estimate = estimateMissedAgentRevenue({
+        monthlyBotRequests: url.searchParams.get("monthlyBotRequests") ?? 50_000,
+        contentTier: url.searchParams.get("contentTier") ?? "specialist_research",
+        customRatePer1kUsd: url.searchParams.has("ratePer1kUsd") ? url.searchParams.get("ratePer1kUsd") : null,
+        captureRatePct: url.searchParams.get("captureRatePct") ?? 35
+      });
+      return new Response(JSON.stringify(estimate, null, 2), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "access-control-allow-origin": "*",
+          "cache-control": "public, max-age=60",
+          "x-content-type-options": "nosniff"
+        }
+      });
     }
 
     // 1. Live Remote Streamable HTTP MCP Endpoint (https://airightx.com/mcp)

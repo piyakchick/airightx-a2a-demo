@@ -7,7 +7,9 @@ Current Phase: Phase A Private Simulation Pilot (`legalAuthority: false`, `finan
 ## Machine-Readable Discovery
 - [A2A v0.3 Agent Card](https://airightx.com/.well-known/agent-card.json): Canonical Agent2Agent (A2A v0.3+) discovery card with explicit non-authoritative boundaries.
 - [Root Agent Card Mirror](https://airightx.com/.well-known/agent.json): Canonical A2A root mirror (`https://api.airightx.com/.well-known/agent.json` for Phase A private API).
-- [Live Remote Streamable HTTP MCP Server](https://airightx.com/mcp): Zero-install public MCP JSON-RPC 2.0 endpoint (6 fail-closed read-only tools for Arcade/Smithery, Claude Web, Cursor, ChatGPT, and LangChain).
+- [Live Remote Streamable HTTP MCP Server](https://airightx.com/mcp): Zero-install public MCP JSON-RPC 2.0 endpoint (7 fail-closed read-only tools including `airightx_generate_402_gate` for Claude, Cursor, Antigravity, Arcade, ChatGPT, and LangChain).
+- [Agent-Native HTTP 402 Gate Spec & Generator](https://airightx.com/publishers.json): Machine-readable JSON contract for `@airightx/gate-402` (`monitor` <-> `enforce` HTTP 402 middleware for Cloudflare Workers, Next.js, Express, Node.js) plus interactive UI at `https://airightx.com/publishers`.
+- [AI Bot Traffic Valuation API](https://airightx.com/api/publishers/estimate?monthlyBotRequests=100000&contentTier=specialist_research): Pure JSON estimator comparing HTTP 403 ($0) vs HTTP 402 agent licensing value.
 - [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Machine-readable manifest for both `https://airightx.com/mcp` and `npx -y @airightx/mcp-server` (live on npm).
 - [OpenAI / ChatGPT Actions Plugin Manifest](https://airightx.com/.well-known/ai-plugin.json): Standard plugin manifest linked to OpenAPI 3.1.
 - [Live OpenAPI 3.1 Specification](https://airightx.com/openapi.json): Direct OpenAPI 3.1 spec covering live public sandbox routes and Phase A `/v1/*` clearing endpoints.

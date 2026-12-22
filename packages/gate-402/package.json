@@ -1,0 +1,40 @@
+{
+  "name": "@airightx/gate-402",
+  "version": "0.1.0",
+  "description": "Zero-dependency agent-native HTTP 402 License Gate & Monitor-Only AI bot telemetry middleware for Cloudflare Workers, Next.js, Express, and Node.js — routes autonomous AI agents to AI Right Exchange (airightx.com).",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://airightx.com/publishers",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/seoyeongjang/airightx-a2a-demo.git",
+    "directory": "packages/gate-402"
+  },
+  "keywords": [
+    "http-402",
+    "x402",
+    "ai-agents",
+    "a2a",
+    "mcp",
+    "cloudflare-workers",
+    "express",
+    "nextjs",
+    "bot-monetization",
+    "airightx"
+  ],
+  "files": [
+    "index.mjs",
+    "README.md",
+    "SKILL.md"
+  ],
+  "scripts": {
+    "test": "node ./test-gate-402.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

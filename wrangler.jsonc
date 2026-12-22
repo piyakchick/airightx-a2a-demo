@@ -12,6 +12,7 @@
       "/mcp",
       "/api/*",
       "/badges/*",
+      "/publishers.json",
       "/.well-known/*",
       "/llms.txt",
       "/openapi.json"
