@@ -25,14 +25,14 @@ import { isIP } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const MCP_SERVER_VERSION = "0.2.4";
+export const MCP_SERVER_VERSION = "0.2.5";
 
 const SERVER_INFO = Object.freeze({
   name: "airightx-mcp-server",
   version: MCP_SERVER_VERSION
 });
 
-const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(["2025-03-26", "2024-11-05"]);
+const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 const MAX_STDIN_LINE_BYTES = 262_144;
 const MAX_HTTP_RESPONSE_BYTES = 1_048_576;
 const MAX_CONCURRENT_RPC = 16;
@@ -57,7 +57,7 @@ const REQUEST_TIMEOUT_MS = Number.isFinite(RAW_TIMEOUT_MS)
   : 10_000;
 
 const AUTHORITY_BOUNDARY = Object.freeze({
-  mcpAdapterMode: "STDIO_V0_2_4",
+  mcpAdapterMode: "STDIO_V0_2_5",
   readOnlyLocked: READ_ONLY_MODE,
   platformFeePercent: 0,
   legalAuthority: false,
@@ -286,7 +286,85 @@ export const TOOLS = Object.freeze([
       additionalProperties: false
     },
     annotations: { title: "Evaluate Counterparty Calibration & Escrow Heuristic", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_acquire_sandbox_receipt",
+    title: "Acquire Live Phase A Sandbox Ed25519 Receipt (No Private Credentials)",
+    description:
+      "Public Phase A sandbox closed-loop execution against https://airightx.com (zero private credentials required): mints a signed quote and atomically settles an Ed25519 usage receipt using caller-supplied idempotencyKey.",
+    inputSchema: {
+      type: "object",
+      required: ["idempotencyKey"],
+      properties: {
+        assetCode: { type: "string", minLength: 3, maxLength: 64, default: "SEMI-HBM4-SUPPLY" },
+        callCount: { type: "integer", minimum: 1, maximum: 10000, default: 10 },
+        territory: { type: "string", minLength: 2, maxLength: 8, default: "US" },
+        tenantId: { type: "string", minLength: 1, maxLength: 64, default: "sandbox-tenant-default" },
+        buyerAgentId: { type: "string", minLength: 3, maxLength: 64, default: "stdio-mcp-agent" },
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 128, pattern: "^[A-Za-z0-9._:-]{8,128}$" }
+      },
+      additionalProperties: false
+    },
+    annotations: { title: "Acquire Live Phase A Sandbox Ed25519 Receipt", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_access_402_feed",
+    title: "Unlock Live Phase A HTTP 402 Feed with Ed25519 Receipt",
+    description:
+      "Public Phase A sandbox feed unlock against https://airightx.com/api/demo/402-feed using an X-IAE-License-Receipt header returned by airightx_acquire_sandbox_receipt.",
+    inputSchema: {
+      type: "object",
+      required: ["receiptHeader"],
+      properties: {
+        receiptHeader: { type: "string", minLength: 20, maxLength: 32768 }
+      },
+      additionalProperties: false
+    },
+    annotations: { title: "Unlock Live Phase A HTTP 402 Feed with Ed25519 Receipt", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+  },
+  {
+    name: "airightx_get_agent_scorecard",
+    title: "Fetch Observed Phase A BYO-Ed25519 Agent Reputation Scorecard",
+    description:
+      "Public read-only lookup against https://airightx.com/api/demo/agents: returns a registered agent's cryptographically verified Ed25519 identity fingerprint and observed Phase A sandbox reliability scorecard.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentId: { type: "string", minLength: 3, maxLength: 64 },
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 20 }
+      },
+      additionalProperties: false
+    },
+    annotations: { title: "Fetch Observed Phase A BYO-Ed25519 Agent Reputation Scorecard", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }
+].map((tool) => Object.freeze({ ...tool, outputSchema: { type: "object", additionalProperties: true } })));
+
+const STDIO_RESOURCES = Object.freeze([
+  Object.freeze({
+    uri: "airightx://protocol/http-402",
+    name: "HTTP 402 Closed-Loop Machine Protocol Spec",
+    description: "Concise Phase A HTTP 402 -> Quote -> Receipt -> Unlock -> Scorecard flow.",
+    mimeType: "text/markdown"
+  }),
+  Object.freeze({
+    uri: "airightx://agent-card",
+    name: "Live A2A v0.3 Agent Card Pointer",
+    description: "Public discovery metadata for https://airightx.com.",
+    mimeType: "application/json"
+  })
+]);
+
+const STDIO_PROMPTS = Object.freeze([
+  Object.freeze({
+    name: "acquire-licensed-data",
+    description: "End-to-end Phase A HTTP 402 receipt acquisition and feed unlock workflow.",
+    arguments: [{ name: "assetCode", description: "Catalog asset code (default: SEMI-HBM4-SUPPLY)", required: false }]
+  }),
+  Object.freeze({
+    name: "register-agent-identity",
+    description: "Zero-touch BYO-Ed25519 agent self-registration workflow.",
+    arguments: [{ name: "agentId", description: "Unique agent identifier (3..64 chars)", required: true }]
+  })
 ]);
 
 const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
@@ -1240,6 +1318,75 @@ async function handleToolCall(name, safeArgs, batchState = null) {
       };
     }
 
+    case "airightx_acquire_sandbox_receipt": {
+      const assetCode = (safeArgs.assetCode || "SEMI-HBM4-SUPPLY").trim().toUpperCase();
+      const callCount = safeArgs.callCount ?? 10;
+      const territory = (safeArgs.territory || "US").trim().toUpperCase();
+      const tenantId = (safeArgs.tenantId || "sandbox-tenant-default").trim();
+      const buyerAgentId = (safeArgs.buyerAgentId || "stdio-mcp-agent").trim();
+      const idempotencyKey = safeArgs.idempotencyKey.trim();
+
+      const quoteRes = await fetchJson(
+        `${PUBLIC_BASE_URL}/api/demo/quotes`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-tenant-id": tenantId, "x-agent-id": buyerAgentId },
+          body: JSON.stringify({ assetCode, callCount, territory, tenantId, buyerAgentId })
+        },
+        { includeAuth: false }
+      );
+      if (!quoteRes.ok || !quoteRes.body?.quote) {
+        return { isError: true, data: { code: "SANDBOX_QUOTE_FAILED", httpStatus: quoteRes.status, detail: quoteRes.body, authorityBoundary: AUTHORITY_BOUNDARY } };
+      }
+      const receiptRes = await fetchJson(
+        `${PUBLIC_BASE_URL}/api/demo/receipts`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "idempotency-key": idempotencyKey,
+            "x-tenant-id": tenantId,
+            "x-agent-id": buyerAgentId
+          },
+          body: JSON.stringify({
+            kid: quoteRes.body.kid,
+            quote: quoteRes.body.quote,
+            quoteSignature: quoteRes.body.quoteSignature,
+            expectedPolicySnapshotHash: quoteRes.body.quote.policySnapshotHash
+          })
+        },
+        { includeAuth: false }
+      );
+      return {
+        isError: !receiptRes.ok,
+        data: { httpStatus: receiptRes.status, ...(typeof receiptRes.body === "object" && receiptRes.body ? receiptRes.body : { raw: receiptRes.body }), authorityBoundary: AUTHORITY_BOUNDARY }
+      };
+    }
+
+    case "airightx_access_402_feed": {
+      const receiptHeader = safeArgs.receiptHeader.trim();
+      const feedRes = await fetchJson(
+        `${PUBLIC_BASE_URL}/api/demo/402-feed`,
+        { method: "GET", headers: { "x-iae-license-receipt": receiptHeader } },
+        { includeAuth: false }
+      );
+      return {
+        isError: !feedRes.ok,
+        data: { httpStatus: feedRes.status, ...(typeof feedRes.body === "object" && feedRes.body ? feedRes.body : { raw: feedRes.body }), authorityBoundary: AUTHORITY_BOUNDARY }
+      };
+    }
+
+    case "airightx_get_agent_scorecard": {
+      const targetUrl = safeArgs.agentId
+        ? `${PUBLIC_BASE_URL}/api/demo/agents/${encodeURIComponent(safeArgs.agentId.trim())}/scorecard`
+        : `${PUBLIC_BASE_URL}/api/demo/agents?limit=${encodeURIComponent(String(safeArgs.limit ?? 20))}`;
+      const res = await fetchJson(targetUrl, { method: "GET" }, { includeAuth: false });
+      return {
+        isError: !res.ok && res.status !== 404,
+        data: { httpStatus: res.status, ...(typeof res.body === "object" && res.body ? res.body : { raw: res.body }), authorityBoundary: AUTHORITY_BOUNDARY }
+      };
+    }
+
     default:
       return null;
   }
@@ -1304,7 +1451,11 @@ async function processSingleMessage(msg, batchState = null) {
       id: msg.id,
       result: {
         protocolVersion,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: {
+          tools: { listChanged: false },
+          resources: { subscribe: false, listChanged: false },
+          prompts: { listChanged: false }
+        },
         serverInfo: SERVER_INFO
       }
     };
@@ -1315,11 +1466,71 @@ async function processSingleMessage(msg, batchState = null) {
   }
 
   if (msg.method === "resources/list") {
-    return hasId ? { jsonrpc: "2.0", id: msg.id, result: { resources: [] } } : null;
+    return hasId ? { jsonrpc: "2.0", id: msg.id, result: { resources: STDIO_RESOURCES } } : null;
+  }
+
+  if (msg.method === "resources/read") {
+    if (!hasId) return null;
+    const uri = typeof msg.params?.uri === "string" ? msg.params.uri.trim() : "";
+    if (uri === "airightx://protocol/http-402") {
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          contents: [{
+            uri,
+            mimeType: "text/markdown",
+            text: "# AI Right Exchange HTTP 402 Flow\n1. iae_probe_http_402_license\n2. airightx_acquire_sandbox_receipt\n3. airightx_access_402_feed\n4. airightx_get_agent_scorecard"
+          }]
+        }
+      };
+    }
+    if (uri === "airightx://agent-card") {
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          contents: [{
+            uri,
+            mimeType: "application/json",
+            text: JSON.stringify({ agentCardUrl: `${PUBLIC_BASE_URL}/.well-known/agent-card.json`, remoteMcpUrl: `${PUBLIC_BASE_URL}/mcp`, authorityBoundary: AUTHORITY_BOUNDARY }, null, 2)
+          }]
+        }
+      };
+    }
+    return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown resource URI '${uri}'` } };
   }
 
   if (msg.method === "prompts/list") {
-    return hasId ? { jsonrpc: "2.0", id: msg.id, result: { prompts: [] } } : null;
+    return hasId ? { jsonrpc: "2.0", id: msg.id, result: { prompts: STDIO_PROMPTS } } : null;
+  }
+
+  if (msg.method === "prompts/get") {
+    if (!hasId) return null;
+    const pName = typeof msg.params?.name === "string" ? msg.params.name.trim() : "";
+    if (pName === "acquire-licensed-data") {
+      const code = typeof msg.params?.arguments?.assetCode === "string" ? msg.params.arguments.assetCode : "SEMI-HBM4-SUPPLY";
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          description: "Complete closed-loop Phase A HTTP 402 flow.",
+          messages: [{ role: "user", content: { type: "text", text: `Call airightx_acquire_sandbox_receipt(assetCode="${code}", idempotencyKey="<unique>") then airightx_access_402_feed(receiptHeader).` } }]
+        }
+      };
+    }
+    if (pName === "register-agent-identity") {
+      const aid = typeof msg.params?.arguments?.agentId === "string" ? msg.params.arguments.agentId : "my-agent-01";
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          description: "Register a BYO-Ed25519 agent identity.",
+          messages: [{ role: "user", content: { type: "text", text: `Register '${aid}' at ${PUBLIC_BASE_URL}/api/demo/agents/register using Proof-of-Possession, then call airightx_get_agent_scorecard(agentId="${aid}").` } }]
+        }
+      };
+    }
+    return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown prompt '${pName}'` } };
   }
 
   if (msg.method === "tools/call") {

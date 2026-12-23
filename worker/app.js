@@ -33,23 +33,35 @@ import {
 } from "../packages/gate-402/index.mjs";
 
 export { PHASE_A_BOUNDARY };
-export const WORKER_VERSION = "0.2.4";
-export const STDIO_MCP_SERVER_VERSION = "0.2.4";
+export const WORKER_VERSION = "0.2.5";
+export const STDIO_MCP_SERVER_VERSION = "0.2.5";
 export const DEMO_ASSET_ID = "11111111-1111-4111-8111-111111111111";
 export const DEMO_POLICY_ID = "22222222-2222-4222-8222-222222222222";
 export const DEMO_AUDIENCE = "airightx.com";
+export const AGENT_REGISTER_SIGNING_DOMAIN = "AIRIGHTX_AGENT_REGISTER_V1\0";
+export const CRYPTO_AGILITY_SIGNAL = Object.freeze({
+  liveEdgeTlsKex: "X25519MLKEM768",
+  liveSandboxReceiptAlg: "Ed25519",
+  corePlatformHybridReadyAlg: "Ed25519+ML-DSA-65 (NIST FIPS 204)",
+  liveSandboxHybridActive: false
+});
 
 const MAX_API_BODY_BYTES = 32_768;
 const MAX_MCP_BODY_BYTES = 65_536;
 const MAX_LOCAL_TENANTS = 256;
 const MAX_ACTIVE_RECORDS_PER_TENANT = 500;
+const MAX_REGISTERED_AGENTS = 1_000;
+const AGENT_REGISTRATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const AGENT_POP_MAX_SKEW_MS = 5 * 60 * 1000;
 const PRUNE_THROTTLE_MS = 30_000;
 const TENANT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/u;
-const AGENT_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/u;
+const AGENT_ID_RE = /^[A-Za-z0-9._:-]{3,64}$/u;
+const FRAMEWORK_RE = /^[A-Za-z0-9._:/ -]{1,48}$/u;
 const TERRITORY_RE = /^[A-Z]{2,8}$/u;
 const BENEFICIARY_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/u;
 const BADGE_LABEL_RE = /^[A-Za-z0-9 ._:/-]{1,24}$/u;
 const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/iu;
+const SUPPORTED_MCP_PROTOCOL_VERSIONS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
 
 export const SEED_CATALOG = Object.freeze([
   Object.freeze({
@@ -210,13 +222,34 @@ export class SandboxLedgerRepository {
         used_calls INTEGER NOT NULL CHECK (used_calls >= 0 AND used_calls <= max_calls),
         expires_at_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS registered_agents (
+        agent_id TEXT PRIMARY KEY,
+        public_key_jwk_json TEXT NOT NULL,
+        public_key_sha256 TEXT NOT NULL,
+        framework TEXT NOT NULL,
+        capabilities_json TEXT NOT NULL,
+        completed_receipts INTEGER NOT NULL DEFAULT 0,
+        unlocked_calls INTEGER NOT NULL DEFAULT 0,
+        error_count INTEGER NOT NULL DEFAULT 0,
+        total_simulated_minor INTEGER NOT NULL DEFAULT 0,
+        registered_at_ms INTEGER NOT NULL,
+        last_seen_at_ms INTEGER NOT NULL,
+        expires_at_ms INTEGER NOT NULL
+      );
       CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_records(expires_at_ms);
       CREATE INDEX IF NOT EXISTS idx_idempotency_tenant_store ON idempotency_records(tenant_id, store_key);
       CREATE INDEX IF NOT EXISTS idx_consumed_quotes_expires ON consumed_quotes(expires_at_ms);
       CREATE INDEX IF NOT EXISTS idx_consumed_quotes_tenant_quote ON consumed_quotes(tenant_id, quote_id);
       CREATE INDEX IF NOT EXISTS idx_receipt_quotas_expires ON receipt_quotas(expires_at_ms);
       CREATE INDEX IF NOT EXISTS idx_receipt_quotas_tenant_receipt ON receipt_quotas(tenant_id, receipt_id);
+      CREATE INDEX IF NOT EXISTS idx_registered_agents_expires ON registered_agents(expires_at_ms);
+      CREATE INDEX IF NOT EXISTS idx_registered_agents_activity ON registered_agents(completed_receipts DESC, unlocked_calls DESC, last_seen_at_ms DESC);
     `);
+  }
+
+  _queryAll(query, ...params) {
+    const cursor = this.sql.exec(query, ...params);
+    return typeof cursor?.toArray === "function" ? cursor.toArray() : Array.from(cursor || []);
   }
 
   _queryOne(query, ...params) {
@@ -246,6 +279,11 @@ export class SandboxLedgerRepository {
       cutoff,
       safeLimit
     );
+    this.sql.exec(
+      "DELETE FROM registered_agents WHERE rowid IN (SELECT rowid FROM registered_agents WHERE expires_at_ms < ? LIMIT ?)",
+      cutoff,
+      safeLimit
+    );
   }
 
   pruneExpired(nowMs) {
@@ -256,7 +294,8 @@ export class SandboxLedgerRepository {
     const r1 = this._queryOne("SELECT MIN(expires_at_ms) AS m FROM idempotency_records");
     const r2 = this._queryOne("SELECT MIN(expires_at_ms) AS m FROM consumed_quotes");
     const r3 = this._queryOne("SELECT MIN(expires_at_ms) AS m FROM receipt_quotas");
-    const vals = [r1?.m, r2?.m, r3?.m].filter((v) => typeof v === "number" && Number.isFinite(v));
+    const r4 = this._queryOne("SELECT MIN(expires_at_ms) AS m FROM registered_agents");
+    const vals = [r1?.m, r2?.m, r3?.m, r4?.m].filter((v) => typeof v === "number" && Number.isFinite(v));
     return vals.length > 0 ? Math.min(...vals) : null;
   }
 
@@ -441,6 +480,154 @@ export class SandboxLedgerRepository {
       maxCalls: row.max_calls
     };
   }
+
+  _formatAgentScorecard(row) {
+    const completedReceipts = Number(row.completed_receipts || 0);
+    const unlockedCalls = Number(row.unlocked_calls || 0);
+    const errorCount = Number(row.error_count || 0);
+    const totalSimulatedMinorUnits = Number(row.total_simulated_minor || 0);
+    let reliabilityScore = null;
+    let tier = "UNSCORED_NEW";
+    let recommendedEscrowMultiplier = 1.0;
+    if (completedReceipts > 0) {
+      const completionRatio = Math.min(1, unlockedCalls / Math.max(1, completedReceipts));
+      const errorPenalty = Math.min(40, errorCount * 10);
+      reliabilityScore = Math.max(0, Math.min(100, Math.round(70 + completionRatio * 30 - errorPenalty)));
+      tier = reliabilityScore >= 85 ? "TIER_A" : reliabilityScore >= 70 ? "TIER_B" : "TIER_C";
+      recommendedEscrowMultiplier = reliabilityScore >= 85 ? 0.55 : reliabilityScore >= 70 ? 0.75 : 0.95;
+    }
+    let capabilities = [];
+    try {
+      const parsed = JSON.parse(row.capabilities_json || "[]");
+      if (Array.isArray(parsed)) capabilities = parsed;
+    } catch {
+      capabilities = [];
+    }
+    return {
+      agentId: row.agent_id,
+      publicKeySha256: row.public_key_sha256,
+      framework: row.framework,
+      capabilities,
+      identityVerifiedByProofOfPossession: true,
+      reputationScope: "PHASE_A_OBSERVED_SANDBOX_ONLY",
+      observedMetrics: {
+        completedReceipts,
+        unlockedCalls,
+        errorCount,
+        totalSimulatedMinorUnits
+      },
+      scorecard: {
+        reliabilityScore,
+        tier,
+        recommendedEscrowMultiplier
+      },
+      registeredAt: new Date(row.registered_at_ms).toISOString(),
+      lastSeenAt: new Date(row.last_seen_at_ms).toISOString(),
+      expiresAt: new Date(row.expires_at_ms).toISOString()
+    };
+  }
+
+  registerAgent({ agentId, publicKeyJwkJson, publicKeySha256, framework, capabilitiesJson, nowMs, expiresAtMs }) {
+    if (!agentId || !publicKeyJwkJson || !publicKeySha256 || !Number.isFinite(nowMs) || !Number.isFinite(expiresAtMs)) {
+      return { status: "INVALID_AGENT_INPUT" };
+    }
+    this.pruneExpiredBatch(nowMs, 100, false);
+    const existing = this._queryOne("SELECT * FROM registered_agents WHERE agent_id = ?", agentId);
+    if (existing) {
+      if (existing.public_key_sha256 !== publicKeySha256) {
+        return { status: "AGENT_ID_ALREADY_CLAIMED" };
+      }
+      this.sql.exec(
+        "UPDATE registered_agents SET framework = ?, capabilities_json = ?, last_seen_at_ms = ?, expires_at_ms = ? WHERE agent_id = ?",
+        framework,
+        capabilitiesJson,
+        nowMs,
+        expiresAtMs,
+        agentId
+      );
+      const refreshed = this._queryOne("SELECT * FROM registered_agents WHERE agent_id = ?", agentId);
+      return { status: "ALREADY_REGISTERED_SAME_KEY", agent: this._formatAgentScorecard(refreshed) };
+    }
+
+    const cntRow = this._queryOne("SELECT COUNT(*) AS cnt FROM registered_agents WHERE expires_at_ms >= ?", nowMs - 60_000);
+    if (Number(cntRow?.cnt || 0) >= MAX_REGISTERED_AGENTS) {
+      this.pruneExpiredBatch(nowMs, 250, true);
+      const recheck = this._queryOne("SELECT COUNT(*) AS cnt FROM registered_agents WHERE expires_at_ms >= ?", nowMs - 60_000);
+      if (Number(recheck?.cnt || 0) >= MAX_REGISTERED_AGENTS) {
+        return { status: "AGENT_REGISTRY_CAPACITY_EXCEEDED" };
+      }
+    }
+
+    this.sql.exec(
+      `INSERT INTO registered_agents
+        (agent_id, public_key_jwk_json, public_key_sha256, framework, capabilities_json, completed_receipts, unlocked_calls, error_count, total_simulated_minor, registered_at_ms, last_seen_at_ms, expires_at_ms)
+       VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?)`,
+      agentId,
+      publicKeyJwkJson,
+      publicKeySha256,
+      framework,
+      capabilitiesJson,
+      nowMs,
+      nowMs,
+      expiresAtMs
+    );
+    const created = this._queryOne("SELECT * FROM registered_agents WHERE agent_id = ?", agentId);
+    return { status: "REGISTERED", agent: this._formatAgentScorecard(created) };
+  }
+
+  recordAgentActivity({ agentId, kind, simulatedMinorUnits = 0, nowMs }) {
+    if (!agentId || !Number.isFinite(nowMs)) return { recorded: false };
+    const existing = this._queryOne("SELECT agent_id FROM registered_agents WHERE agent_id = ? AND expires_at_ms >= ?", agentId, nowMs);
+    if (!existing) return { recorded: false };
+    const safeMinor = Number.isSafeInteger(simulatedMinorUnits) && simulatedMinorUnits > 0 ? simulatedMinorUnits : 0;
+    const nextExp = nowMs + AGENT_REGISTRATION_TTL_MS;
+    if (kind === "RECEIPT_COMMITTED") {
+      this.sql.exec(
+        "UPDATE registered_agents SET completed_receipts = completed_receipts + 1, total_simulated_minor = total_simulated_minor + ?, last_seen_at_ms = ?, expires_at_ms = ? WHERE agent_id = ?",
+        safeMinor,
+        nowMs,
+        nextExp,
+        agentId
+      );
+      return { recorded: true };
+    }
+    if (kind === "FEED_UNLOCKED") {
+      this.sql.exec(
+        "UPDATE registered_agents SET unlocked_calls = unlocked_calls + 1, last_seen_at_ms = ?, expires_at_ms = ? WHERE agent_id = ?",
+        nowMs,
+        nextExp,
+        agentId
+      );
+      return { recorded: true };
+    }
+    if (kind === "CONFLICT_OR_ERROR") {
+      this.sql.exec(
+        "UPDATE registered_agents SET error_count = error_count + 1, last_seen_at_ms = ? WHERE agent_id = ?",
+        nowMs,
+        agentId
+      );
+      return { recorded: true };
+    }
+    return { recorded: false };
+  }
+
+  getAgentScorecard({ agentId, nowMs }) {
+    if (!agentId || !Number.isFinite(nowMs)) return { found: false };
+    const row = this._queryOne("SELECT * FROM registered_agents WHERE agent_id = ? AND expires_at_ms >= ?", agentId, nowMs);
+    if (!row) return { found: false };
+    return { found: true, agent: this._formatAgentScorecard(row) };
+  }
+
+  listAgentScorecards({ limit = 20, nowMs }) {
+    if (!Number.isFinite(nowMs)) return { agents: [] };
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 20)));
+    const rows = this._queryAll(
+      "SELECT * FROM registered_agents WHERE expires_at_ms >= ? ORDER BY completed_receipts DESC, unlocked_calls DESC, last_seen_at_ms DESC LIMIT ?",
+      nowMs,
+      safeLimit
+    );
+    return { agents: rows.map((r) => this._formatAgentScorecard(r)) };
+  }
 }
 
 /**
@@ -450,6 +637,7 @@ export class SandboxLedgerRepository {
 export class InMemoryTenantLedgerStore {
   constructor() {
     this.tenants = new Map();
+    this.agents = new Map();
   }
 
   _pruneBucket(b, nowMs) {
@@ -541,9 +729,133 @@ export class InMemoryTenantLedgerStore {
     row.usedCalls += 1;
     return { allowed: true, usedCalls: row.usedCalls, maxCalls: row.maxCalls, remainingCalls: row.maxCalls - row.usedCalls };
   }
+
+  _formatAgent(row) {
+    return SandboxLedgerRepository.prototype._formatAgentScorecard(row);
+  }
+
+  registerAgent({ agentId, publicKeyJwkJson, publicKeySha256, framework, capabilitiesJson, nowMs, expiresAtMs }) {
+    if (!agentId || !publicKeyJwkJson || !publicKeySha256 || !Number.isFinite(nowMs) || !Number.isFinite(expiresAtMs)) {
+      return { status: "INVALID_AGENT_INPUT" };
+    }
+    for (const [k, v] of this.agents) if (v.expires_at_ms < nowMs - 60_000) this.agents.delete(k);
+    const existing = this.agents.get(agentId);
+    if (existing) {
+      if (existing.public_key_sha256 !== publicKeySha256) return { status: "AGENT_ID_ALREADY_CLAIMED" };
+      existing.framework = framework;
+      existing.capabilities_json = capabilitiesJson;
+      existing.last_seen_at_ms = nowMs;
+      existing.expires_at_ms = expiresAtMs;
+      return { status: "ALREADY_REGISTERED_SAME_KEY", agent: this._formatAgent(existing) };
+    }
+    if (this.agents.size >= MAX_REGISTERED_AGENTS) return { status: "AGENT_REGISTRY_CAPACITY_EXCEEDED" };
+    const created = {
+      agent_id: agentId,
+      public_key_jwk_json: publicKeyJwkJson,
+      public_key_sha256: publicKeySha256,
+      framework,
+      capabilities_json: capabilitiesJson,
+      completed_receipts: 0,
+      unlocked_calls: 0,
+      error_count: 0,
+      total_simulated_minor: 0,
+      registered_at_ms: nowMs,
+      last_seen_at_ms: nowMs,
+      expires_at_ms: expiresAtMs
+    };
+    this.agents.set(agentId, created);
+    return { status: "REGISTERED", agent: this._formatAgent(created) };
+  }
+
+  recordAgentActivity({ agentId, kind, simulatedMinorUnits = 0, nowMs }) {
+    if (!agentId || !Number.isFinite(nowMs)) return { recorded: false };
+    const row = this.agents.get(agentId);
+    if (!row || row.expires_at_ms < nowMs) return { recorded: false };
+    const safeMinor = Number.isSafeInteger(simulatedMinorUnits) && simulatedMinorUnits > 0 ? simulatedMinorUnits : 0;
+    if (kind === "RECEIPT_COMMITTED") {
+      row.completed_receipts += 1;
+      row.total_simulated_minor += safeMinor;
+      row.last_seen_at_ms = nowMs;
+      row.expires_at_ms = nowMs + AGENT_REGISTRATION_TTL_MS;
+      return { recorded: true };
+    }
+    if (kind === "FEED_UNLOCKED") {
+      row.unlocked_calls += 1;
+      row.last_seen_at_ms = nowMs;
+      row.expires_at_ms = nowMs + AGENT_REGISTRATION_TTL_MS;
+      return { recorded: true };
+    }
+    if (kind === "CONFLICT_OR_ERROR") {
+      row.error_count += 1;
+      row.last_seen_at_ms = nowMs;
+      return { recorded: true };
+    }
+    return { recorded: false };
+  }
+
+  getAgentScorecard({ agentId, nowMs }) {
+    if (!agentId || !Number.isFinite(nowMs)) return { found: false };
+    const row = this.agents.get(agentId);
+    if (!row || row.expires_at_ms < nowMs) return { found: false };
+    return { found: true, agent: this._formatAgent(row) };
+  }
+
+  listAgentScorecards({ limit = 20, nowMs }) {
+    if (!Number.isFinite(nowMs)) return { agents: [] };
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 20)));
+    const rows = [...this.agents.values()]
+      .filter((r) => r.expires_at_ms >= nowMs)
+      .sort((a, b) =>
+        (b.completed_receipts - a.completed_receipts) ||
+        (b.unlocked_calls - a.unlocked_calls) ||
+        (b.last_seen_at_ms - a.last_seen_at_ms)
+      )
+      .slice(0, safeLimit);
+    return { agents: rows.map((r) => this._formatAgent(r)) };
+  }
 }
 
 const fallbackMemoryLedger = new InMemoryTenantLedgerStore();
+
+async function callGlobalRegistryDo(env, pathname, body) {
+  if (env && env.SANDBOX_LEDGER_DO) {
+    const doId = env.SANDBOX_LEDGER_DO.idFromName("global:agent-registry-v1");
+    const stub = env.SANDBOX_LEDGER_DO.get(doId);
+    const res = await stub.fetch(`https://sandbox-ledger.internal${pathname}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error(`AGENT_REGISTRY_DO_ERROR: HTTP ${res.status}`);
+    return res.json();
+  }
+  const store = env?.__localLedgerStore || fallbackMemoryLedger;
+  if (pathname === "/register-agent") return store.registerAgent(body);
+  if (pathname === "/record-agent-activity") return store.recordAgentActivity(body);
+  if (pathname === "/get-agent-scorecard") return store.getAgentScorecard(body);
+  if (pathname === "/list-agent-scorecards") return store.listAgentScorecards(body);
+  throw new Error(`UNKNOWN_REGISTRY_OP: ${pathname}`);
+}
+
+async function registryRegisterAgent(env, input) {
+  return callGlobalRegistryDo(env, "/register-agent", input);
+}
+
+async function registryRecordAgentActivity(env, input) {
+  try {
+    return await callGlobalRegistryDo(env, "/record-agent-activity", input);
+  } catch {
+    return { recorded: false };
+  }
+}
+
+async function registryGetAgentScorecard(env, input) {
+  return callGlobalRegistryDo(env, "/get-agent-scorecard", input);
+}
+
+async function registryListAgentScorecards(env, input) {
+  return callGlobalRegistryDo(env, "/list-agent-scorecards", input);
+}
 
 async function ledgerCommitOrReplay(env, input) {
   if (env && env.SANDBOX_LEDGER_DO) {
@@ -828,8 +1140,210 @@ export const MCP_TOOLS = Object.freeze([
       additionalProperties: false
     },
     annotations: { title: "Verify Ed25519 Usage Receipt", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_acquire_sandbox_receipt",
+    title: "Execute Sandbox Quote + Atomic Ed25519 Receipt Acquisition",
+    description:
+      "Closed-loop Phase A sandbox execution: mints a domain-separated Ed25519 quote (POST /api/demo/quotes) and atomically settles it via SQLite Durable Objects with Idempotency-Key (POST /api/demo/receipts), returning a live X-IAE-License-Receipt header ready to unlock /api/demo/402-feed.",
+    inputSchema: {
+      type: "object",
+      required: ["idempotencyKey"],
+      properties: {
+        assetCode: {
+          type: "string",
+          enum: SEED_CATALOG.map((a) => a.code),
+          description: "Catalog fixture code (default: SEMI-HBM4-SUPPLY)"
+        },
+        callCount: { type: "integer", minimum: 1, maximum: 10000, description: "Quota call count (default: 10)" },
+        territory: { type: "string", minLength: 2, maxLength: 8, description: "ISO country code (default: US)" },
+        tenantId: { type: "string", minLength: 1, maxLength: 64, description: "Sandbox tenant ID (default: sandbox-tenant-default)" },
+        buyerAgentId: { type: "string", minLength: 3, maxLength: 64, description: "Buyer agent ID (default: sandbox-mcp-agent)" },
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 128, description: "Caller-supplied unique idempotency key (8..128 chars)" }
+      },
+      additionalProperties: false
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        replayed: { type: "boolean" },
+        signingMode: { type: "string" },
+        receiptHeader: { type: "string" },
+        receipt: { type: "object" },
+        clearingSummary: { type: "object" },
+        nextAction: { type: "object" },
+        authorityBoundary: { type: "object" }
+      }
+    },
+    annotations: { title: "Execute Sandbox Quote + Atomic Ed25519 Receipt Acquisition", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_access_402_feed",
+    title: "Unlock Live HTTP 402 Feed with Ed25519 Receipt",
+    description:
+      "Closed-loop Phase A unlock: presents an X-IAE-License-Receipt header to GET /api/demo/402-feed, verifies Ed25519 signature + policy/asset/audience binding, atomically decrements callCount quota in Durable Objects, and returns the unlocked synthetic HBM4 dataset.",
+    inputSchema: {
+      type: "object",
+      required: ["receiptHeader"],
+      properties: {
+        receiptHeader: {
+          type: "string",
+          minLength: 20,
+          maxLength: 32768,
+          description: "Compact base64url X-IAE-License-Receipt header returned by airightx_acquire_sandbox_receipt or POST /api/demo/receipts."
+        }
+      },
+      additionalProperties: false
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        unlocked: { type: "boolean" },
+        httpStatus: { type: "integer" },
+        verifiedReceipt: { type: "object" },
+        quotaMetering: { type: "object" },
+        dataset: { type: "object" },
+        authorityBoundary: { type: "object" }
+      }
+    },
+    annotations: { title: "Unlock Live HTTP 402 Feed with Ed25519 Receipt", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+  },
+  {
+    name: "airightx_get_agent_scorecard",
+    title: "Get Verified BYO-Ed25519 Agent Reputation Scorecard",
+    description:
+      "Read-only reputation lookup: returns a registered agent's cryptographically verified Ed25519 identity fingerprint and observed Phase A sandbox reliability scorecard (or lists top recently verified sandbox agents when agentId is omitted).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentId: { type: "string", minLength: 3, maxLength: 64, description: "Optional registered agentId. Omit to list top verified sandbox agents." },
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Max agents to list when agentId is omitted (default: 20)." }
+      },
+      additionalProperties: false
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        reputationScope: { type: "string" },
+        found: { type: "boolean" },
+        agent: { type: "object" },
+        agents: { type: "array" },
+        authorityBoundary: { type: "object" }
+      }
+    },
+    annotations: { title: "Get Verified BYO-Ed25519 Agent Reputation Scorecard", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }
+].map((tool) =>
+  tool.outputSchema
+    ? Object.freeze(tool)
+    : Object.freeze({
+        ...tool,
+        outputSchema: {
+          type: "object",
+          additionalProperties: true
+        }
+      })
+));
+
+export const MCP_RESOURCES = Object.freeze([
+  Object.freeze({
+    uri: "airightx://catalog",
+    name: "Phase A Synthetic Asset Catalog",
+    description: "All 6 synthetic sandbox assets with per-asset UUIDs, integer minor-unit fee policies, and multi-hop lineage splits.",
+    mimeType: "application/json"
+  }),
+  Object.freeze({
+    uri: "airightx://jwks",
+    name: "Live Ed25519 Public JWKS Trust Anchor",
+    description: "RFC 8037 Ed25519 public key set for verifying domain-separated AIRIGHTX_USAGE_RECEIPT_V1 and AIRIGHTX_QUOTE_V1 envelopes.",
+    mimeType: "application/jwk-set+json"
+  }),
+  Object.freeze({
+    uri: "airightx://protocol/http-402",
+    name: "HTTP 402 Closed-Loop Machine Protocol Spec",
+    description: "Concise machine-readable HTTP 402 -> Quote -> Receipt -> Unlock -> Scorecard protocol reference.",
+    mimeType: "text/markdown"
+  }),
+  Object.freeze({
+    uri: "airightx://agent-card",
+    name: "AI Right Exchange A2A v0.3 Capability Summary",
+    description: "Live endpoints, crypto-agility status (X25519MLKEM768 + ML-DSA-65 readiness), and Phase A authority boundaries.",
+    mimeType: "application/json"
+  })
 ]);
+
+export const MCP_PROMPTS = Object.freeze([
+  Object.freeze({
+    name: "acquire-licensed-data",
+    description: "End-to-end 6-step autonomous agent workflow: probe HTTP 402 -> acquire Ed25519 receipt -> unlock feed -> verify signature.",
+    arguments: [
+      { name: "assetCode", description: "Catalog asset code (default: SEMI-HBM4-SUPPLY)", required: false },
+      { name: "callCount", description: "Number of calls to license (default: 10)", required: false }
+    ]
+  }),
+  Object.freeze({
+    name: "verify-usage-receipt",
+    description: "Independent cryptographic audit workflow for verifying an X-IAE-License-Receipt header against https://airightx.com/.well-known/jwks.json.",
+    arguments: [
+      { name: "receiptHeader", description: "Base64url X-IAE-License-Receipt header string", required: true }
+    ]
+  }),
+  Object.freeze({
+    name: "register-agent-identity",
+    description: "Zero-touch BYO-Ed25519 agent self-registration workflow using Proof-of-Possession to start building an observed sandbox reputation scorecard.",
+    arguments: [
+      { name: "agentId", description: "Desired unique agent identifier (3..64 chars)", required: true }
+    ]
+  })
+]);
+
+export function buildOpenAiToolsPack() {
+  return {
+    schema: "openai-function-calling-v1",
+    exchange: "https://airightx.com",
+    version: WORKER_VERSION,
+    mcpEndpoint: "https://airightx.com/mcp",
+    authorityBoundary: PHASE_A_BOUNDARY,
+    tools: MCP_TOOLS.map((t) => ({
+      type: "function",
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.inputSchema
+      }
+    }))
+  };
+}
+
+export function buildGeminiToolsPack() {
+  return {
+    schema: "gemini-function-declarations-v1",
+    exchange: "https://airightx.com",
+    version: WORKER_VERSION,
+    mcpEndpoint: "https://airightx.com/mcp",
+    authorityBoundary: PHASE_A_BOUNDARY,
+    functionDeclarations: MCP_TOOLS.map((t) => ({
+      name: t.name,
+      description: t.description,
+      parameters: t.inputSchema
+    }))
+  };
+}
+
+export function buildAnthropicToolsPack() {
+  return {
+    schema: "anthropic-tool-use-v1",
+    exchange: "https://airightx.com",
+    version: WORKER_VERSION,
+    mcpEndpoint: "https://airightx.com/mcp",
+    authorityBoundary: PHASE_A_BOUNDARY,
+    tools: MCP_TOOLS.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.inputSchema
+    }))
+  };
+}
 
 const MCP_TOOL_MAP = new Map(MCP_TOOLS.map((t) => [t.name, t]));
 
@@ -1599,6 +2113,119 @@ async function executeMcpTool(name, args = {}, env = {}, batchState = { external
     };
   }
 
+  if (name === "airightx_acquire_sandbox_receipt") {
+    const assetCode = args.assetCode ? String(args.assetCode).trim().toUpperCase() : "SEMI-HBM4-SUPPLY";
+    const callCount = args.callCount === undefined ? 10 : Number(args.callCount);
+    const territory = args.territory ? String(args.territory).trim().toUpperCase() : "US";
+    const tenantId = args.tenantId ? String(args.tenantId).trim() : "sandbox-tenant-default";
+    const buyerAgentId = args.buyerAgentId ? String(args.buyerAgentId).trim() : "sandbox-mcp-agent";
+    const idempotencyKey = String(args.idempotencyKey || "").trim();
+
+    const quoteReq = new Request("https://airightx.com/api/demo/quotes", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-tenant-id": tenantId,
+        "x-agent-id": buyerAgentId
+      },
+      body: JSON.stringify({ assetCode, callCount, territory, tenantId, buyerAgentId })
+    });
+    const quoteRes = await handleWorkerFetch(quoteReq, env);
+    const quoteBody = await quoteRes.json();
+    if (!quoteRes.ok) {
+      return { ok: false, result: { stage: "QUOTE_FAILED", httpStatus: quoteRes.status, ...quoteBody } };
+    }
+
+    const receiptReq = new Request("https://airightx.com/api/demo/receipts", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": idempotencyKey,
+        "x-tenant-id": tenantId,
+        "x-agent-id": buyerAgentId
+      },
+      body: JSON.stringify({
+        kid: quoteBody.kid,
+        quote: quoteBody.quote,
+        quoteSignature: quoteBody.quoteSignature,
+        expectedPolicySnapshotHash: quoteBody.quote.policySnapshotHash
+      })
+    });
+    const receiptRes = await handleWorkerFetch(receiptReq, env);
+    const receiptBody = await receiptRes.json();
+    if (!receiptRes.ok) {
+      return { ok: false, result: { stage: "RECEIPT_FAILED", httpStatus: receiptRes.status, ...receiptBody } };
+    }
+    return {
+      ok: true,
+      result: {
+        replayed: receiptRes.headers.get("idempotent-replayed") === "true",
+        ...receiptBody
+      }
+    };
+  }
+
+  if (name === "airightx_access_402_feed") {
+    const receiptHeader = String(args.receiptHeader || "").trim();
+    const feedReq = new Request("https://airightx.com/api/demo/402-feed", {
+      method: "GET",
+      headers: { "x-iae-license-receipt": receiptHeader }
+    });
+    const feedRes = await handleWorkerFetch(feedReq, env);
+    const feedBody = await feedRes.json();
+    return {
+      ok: feedRes.ok,
+      result: {
+        httpStatus: feedRes.status,
+        ...feedBody
+      }
+    };
+  }
+
+  if (name === "airightx_get_agent_scorecard") {
+    const nowMs = Date.now();
+    if (args.agentId) {
+      const agentId = String(args.agentId).trim();
+      const lookup = await registryGetAgentScorecard(env, { agentId, nowMs });
+      if (!lookup.found) {
+        return {
+          ok: true,
+          result: {
+            found: false,
+            agentId,
+            reputationScope: "PHASE_A_OBSERVED_SANDBOX_ONLY",
+            nextAction: {
+              action: "REGISTER_AGENT_BYO_ED25519",
+              method: "POST",
+              url: "https://airightx.com/api/demo/agents/register",
+              retryable: false
+            },
+            authorityBoundary: PHASE_A_BOUNDARY
+          }
+        };
+      }
+      return {
+        ok: true,
+        result: {
+          found: true,
+          reputationScope: "PHASE_A_OBSERVED_SANDBOX_ONLY",
+          agent: lookup.agent,
+          authorityBoundary: PHASE_A_BOUNDARY
+        }
+      };
+    }
+    const list = await registryListAgentScorecards(env, { limit: args.limit ?? 20, nowMs });
+    return {
+      ok: true,
+      result: {
+        reputationScope: "PHASE_A_OBSERVED_SANDBOX_ONLY",
+        count: list.agents.length,
+        agents: list.agents,
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
   return { ok: false, result: { code: "UNKNOWN_TOOL", error: `Unknown tool: ${name}` } };
 }
 
@@ -1739,7 +2366,7 @@ async function handleJsonRpcMessage(msg, env, batchState) {
   if (msg.method === "initialize") {
     if (isNotification) return null;
     const reqVer = typeof msg.params?.protocolVersion === "string" ? msg.params.protocolVersion : "2025-03-26";
-    const protocolVersion = ["2025-03-26", "2024-11-05"].includes(reqVer) ? reqVer : "2025-03-26";
+    const protocolVersion = SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(reqVer) ? reqVer : "2025-03-26";
     return {
       httpStatus: 200,
       payload: {
@@ -1747,10 +2374,14 @@ async function handleJsonRpcMessage(msg, env, batchState) {
         id,
         result: {
           protocolVersion,
-          capabilities: { tools: { listChanged: false } },
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { subscribe: false, listChanged: false },
+            prompts: { listChanged: false }
+          },
           serverInfo: { name: "airightx-remote-mcp", version: WORKER_VERSION },
           instructions:
-            "AI Right Exchange (https://airightx.com) read-only remote MCP sandbox running on Cloudflare Workers ($0/mo). All tools operate under Phase A non-authoritative simulation boundaries (platformFee: 0%, legalAuthority: false, financialAuthority: false, payoutEligible: false)."
+            "AI Right Exchange (https://airightx.com) agent-native remote MCP sandbox on Cloudflare Workers ($0/mo). Supports end-to-end Phase A HTTP 402 receipt acquisition, feed unlock, BYO-Ed25519 agent reputation scorecards, Resources, and Prompts under non-authoritative boundaries (platformFee: 0%, legalAuthority: false, financialAuthority: false, payoutEligible: false)."
         }
       }
     };
@@ -1765,11 +2396,157 @@ async function handleJsonRpcMessage(msg, env, batchState) {
   }
 
   if (msg.method === "resources/list") {
-    return isNotification ? null : { httpStatus: 200, payload: { jsonrpc: "2.0", id, result: { resources: [] } } };
+    return isNotification ? null : { httpStatus: 200, payload: { jsonrpc: "2.0", id, result: { resources: MCP_RESOURCES } } };
+  }
+
+  if (msg.method === "resources/read") {
+    if (isNotification) return null;
+    const uri = typeof msg.params?.uri === "string" ? msg.params.uri.trim() : "";
+    if (uri === "airightx://catalog") {
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ assets: SEED_CATALOG, authorityBoundary: PHASE_A_BOUNDARY }, null, 2) }]
+          }
+        }
+      };
+    }
+    if (uri === "airightx://jwks") {
+      const jwksState = await getLiveJwks(env);
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            contents: [{ uri, mimeType: "application/jwk-set+json", text: JSON.stringify({ issuer: "https://airightx.com", activeKid: jwksState.activeKid, keys: jwksState.keys }, null, 2) }]
+          }
+        }
+      };
+    }
+    if (uri === "airightx://protocol/http-402") {
+      const md = [
+        "# AI Right Exchange HTTP 402 Closed-Loop Protocol (Phase A Sandbox)",
+        "1. Probe `GET https://airightx.com/api/demo/402-feed` -> `HTTP 402` + `Link: rel=\"airightx-license\"` + `WWW-Authenticate: Airightx`.",
+        "2. Mint signed quote `POST https://airightx.com/api/demo/quotes` -> `AIRIGHTX_QUOTE_V1`.",
+        "3. Settle atomically `POST https://airightx.com/api/demo/receipts` with `Idempotency-Key` -> `AIRIGHTX_USAGE_RECEIPT_V1` + `receiptHeader`.",
+        "4. Unlock `GET https://airightx.com/api/demo/402-feed` with `X-IAE-License-Receipt: <receiptHeader>` -> `HTTP 200 OK` (decrements quota).",
+        "5. Optional BYO-Ed25519 Reputation: `POST https://airightx.com/api/demo/agents/register` -> `GET /api/demo/agents/{agentId}/scorecard`."
+      ].join("\n");
+      return {
+        httpStatus: 200,
+        payload: { jsonrpc: "2.0", id, result: { contents: [{ uri, mimeType: "text/markdown", text: md }] } }
+      };
+    }
+    if (uri === "airightx://agent-card") {
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            contents: [{
+              uri,
+              mimeType: "application/json",
+              text: JSON.stringify({
+                name: "AI Right Exchange (airightx.com)",
+                version: WORKER_VERSION,
+                remoteMcpUrl: "https://airightx.com/mcp",
+                toolPacks: {
+                  openai: "https://airightx.com/.well-known/openai-tools.json",
+                  gemini: "https://airightx.com/.well-known/gemini-tools.json",
+                  anthropic: "https://airightx.com/.well-known/anthropic-tools.json"
+                },
+                cryptoAgility: CRYPTO_AGILITY_SIGNAL,
+                authorityBoundary: PHASE_A_BOUNDARY
+              }, null, 2)
+            }]
+          }
+        }
+      };
+    }
+    return {
+      httpStatus: 200,
+      payload: { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown resource URI '${uri}'`, data: { availableResources: MCP_RESOURCES.map((r) => r.uri) } } }
+    };
   }
 
   if (msg.method === "prompts/list") {
-    return isNotification ? null : { httpStatus: 200, payload: { jsonrpc: "2.0", id, result: { prompts: [] } } };
+    return isNotification ? null : { httpStatus: 200, payload: { jsonrpc: "2.0", id, result: { prompts: MCP_PROMPTS } } };
+  }
+
+  if (msg.method === "prompts/get") {
+    if (isNotification) return null;
+    const pName = typeof msg.params?.name === "string" ? msg.params.name.trim() : "";
+    const pArgs = isPlainObject(msg.params?.arguments) ? msg.params.arguments : {};
+    if (pName === "acquire-licensed-data") {
+      const code = typeof pArgs.assetCode === "string" && pArgs.assetCode.trim() ? pArgs.assetCode.trim() : "SEMI-HBM4-SUPPLY";
+      const calls = pArgs.callCount ?? 10;
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            description: "Execute closed-loop Phase A HTTP 402 acquisition via MCP.",
+            messages: [{
+              role: "user",
+              content: {
+                type: "text",
+                text: `1) Call airightx_probe_http_402 on https://airightx.com/api/demo/402-feed.\n2) Call airightx_acquire_sandbox_receipt with assetCode="${code}", callCount=${calls}, and a fresh unique idempotencyKey.\n3) Call airightx_access_402_feed with the returned receiptHeader to unlock the dataset and inspect quotaMetering.\n4) Call airightx_verify_usage_receipt on the receiptHeader to verify Ed25519 authenticity.`
+              }
+            }]
+          }
+        }
+      };
+    }
+    if (pName === "verify-usage-receipt") {
+      const hdr = typeof pArgs.receiptHeader === "string" ? pArgs.receiptHeader : "<X-IAE-License-Receipt>";
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            description: "Verify an AI Right Exchange Ed25519 usage receipt.",
+            messages: [{
+              role: "user",
+              content: {
+                type: "text",
+                text: `Call airightx_verify_usage_receipt with receipt="${hdr}" and expectedAudience="airightx.com" to confirm cryptographic validity, policy binding, and non-expiry.`
+              }
+            }]
+          }
+        }
+      };
+    }
+    if (pName === "register-agent-identity") {
+      const aid = typeof pArgs.agentId === "string" && pArgs.agentId.trim() ? pArgs.agentId.trim() : "my-agent-01";
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            description: "Register a BYO-Ed25519 agent identity and inspect its observed scorecard.",
+            messages: [{
+              role: "user",
+              content: {
+                type: "text",
+                text: `Generate an Ed25519 keypair locally, sign AIRIGHTX_AGENT_REGISTER_V1\\0 + canonical({ agentId:"${aid}", framework, issuedAt, publicKeySha256 }), POST to https://airightx.com/api/demo/agents/register, complete a 402 transaction with buyerAgentId="${aid}", then call airightx_get_agent_scorecard(agentId="${aid}").`
+              }
+            }]
+          }
+        }
+      };
+    }
+    return {
+      httpStatus: 200,
+      payload: { jsonrpc: "2.0", id, error: { code: -32602, message: `Unknown prompt '${pName}'`, data: { availablePrompts: MCP_PROMPTS.map((p) => p.name) } } }
+    };
   }
 
   if (msg.method === "tools/call") {
@@ -1909,6 +2686,7 @@ export async function handleWorkerFetch(request, env = {}) {
         costTier: "$0/mo Cloudflare Workers Free Tier + SQLite Durable Objects",
         signingMode: jwksState.signingMode,
         durableLedgerEnabled: Boolean(env && env.SANDBOX_LEDGER_DO),
+        cryptoAgility: CRYPTO_AGILITY_SIGNAL,
         telemetry: {
           structuredLogsEvent: "airightx_agent_telemetry",
           piiLogged: false,
@@ -1919,6 +2697,9 @@ export async function handleWorkerFetch(request, env = {}) {
             "/api/demo/quotes",
             "/api/demo/receipts",
             "/api/demo/approve",
+            "/api/demo/agents/register",
+            "/api/demo/agents",
+            "/api/demo/agents/:agentId/scorecard",
             "/api/verify",
             "/api/verify/sample",
             "/publishers.json",
@@ -2097,6 +2878,20 @@ export async function handleWorkerFetch(request, env = {}) {
     );
   }
 
+  // 0d. Multi-Framework Native AI Tool Packs (OpenAI, Gemini, Anthropic) projected dynamically from MCP_TOOLS
+  if (request.method === "GET" && url.pathname === "/.well-known/openai-tools.json") {
+    logAgentTelemetry(request, "/.well-known/openai-tools.json", 200);
+    return jsonResp(buildOpenAiToolsPack(), 200, { "cache-control": "public, max-age=120" });
+  }
+  if (request.method === "GET" && url.pathname === "/.well-known/gemini-tools.json") {
+    logAgentTelemetry(request, "/.well-known/gemini-tools.json", 200);
+    return jsonResp(buildGeminiToolsPack(), 200, { "cache-control": "public, max-age=120" });
+  }
+  if (request.method === "GET" && url.pathname === "/.well-known/anthropic-tools.json") {
+    logAgentTelemetry(request, "/.well-known/anthropic-tools.json", 200);
+    return jsonResp(buildAnthropicToolsPack(), 200, { "cache-control": "public, max-age=120" });
+  }
+
   // 1. Live Remote Streamable HTTP MCP Endpoint (https://airightx.com/mcp)
   if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
     if (request.method === "OPTIONS") {
@@ -2124,9 +2919,11 @@ export async function handleWorkerFetch(request, env = {}) {
           version: WORKER_VERSION,
           transport: "streamable-http",
           endpoint: "https://airightx.com/mcp",
-          protocolVersions: ["2025-03-26", "2024-11-05"],
+          protocolVersions: [...SUPPORTED_MCP_PROTOCOL_VERSIONS],
           toolCount: MCP_TOOLS.length,
           tools: MCP_TOOLS.map((t) => t.name),
+          resourceCount: MCP_RESOURCES.length,
+          promptCount: MCP_PROMPTS.length,
           stdioPackage: "npx -y @airightx/mcp-server",
           authorityBoundary: PHASE_A_BOUNDARY
         },
@@ -2181,7 +2978,7 @@ export async function handleWorkerFetch(request, env = {}) {
       const payload = parsedBody.data;
       const protoHdr = request.headers.get("mcp-protocol-version");
       const isInitializeReq = !Array.isArray(payload) && payload?.method === "initialize";
-      if (protoHdr && !isInitializeReq && !["2025-03-26", "2024-11-05"].includes(protoHdr.trim())) {
+      if (protoHdr && !isInitializeReq && !SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(protoHdr.trim())) {
         return jsonResp(
           { jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version '${protoHdr}'` } },
           400
@@ -2348,6 +3145,13 @@ export async function handleWorkerFetch(request, env = {}) {
         quoteSignature,
         nextStep:
           "POST https://airightx.com/api/demo/receipts with header Idempotency-Key (8..128 chars) + { kid, quote, quoteSignature, expectedPolicySnapshotHash }",
+        nextAction: {
+          action: "SETTLE_QUOTE_FOR_RECEIPT",
+          method: "POST",
+          url: "https://airightx.com/api/demo/receipts",
+          requiredHeaders: ["Content-Type: application/json", "Idempotency-Key: <unique-8-to-128-chars>", `X-Tenant-Id: ${rawTenant}`],
+          retryable: true
+        },
         authorityBoundary: PHASE_A_BOUNDARY
       },
       201
@@ -2495,6 +3299,13 @@ export async function handleWorkerFetch(request, env = {}) {
         receiptHeader,
         clearingSummary: clearing,
         unlockHint: "Retry GET https://airightx.com/api/demo/402-feed with header X-IAE-License-Receipt: <receiptHeader>",
+        nextAction: {
+          action: "UNLOCK_HTTP_402_FEED",
+          method: "GET",
+          url: "https://airightx.com/api/demo/402-feed",
+          requiredHeaders: ["X-IAE-License-Receipt: <receiptHeader>"],
+          retryable: true
+        },
         authorityBoundary: PHASE_A_BOUNDARY
       };
       candidateResponseJson = JSON.stringify(candidateResponseObj, null, 2);
@@ -2540,31 +3351,70 @@ export async function handleWorkerFetch(request, env = {}) {
           error: "POLICY_SNAPSHOT_MISMATCH",
           message: "Submitted or quoted policySnapshotHash does not match the live authoritative policy snapshot.",
           expectedPolicySnapshotHash: expectedHash,
-          livePolicySnapshotHash
+          livePolicySnapshotHash,
+          nextAction: {
+            action: "FETCH_FRESH_QUOTE",
+            method: "POST",
+            url: "https://airightx.com/api/demo/quotes",
+            retryable: true
+          }
         },
         409
       );
     }
     if (commitRes.status === "QUOTE_EXPIRED") {
       logAgentTelemetry(request, "/api/demo/receipts", 410, { reason: "QUOTE_EXPIRED" });
-      return jsonResp({ error: "QUOTE_EXPIRED", message: "Signed quote has expired; request a new quote." }, 410);
+      return jsonResp(
+        {
+          error: "QUOTE_EXPIRED",
+          message: "Signed quote has expired; request a new quote.",
+          nextAction: {
+            action: "FETCH_FRESH_QUOTE",
+            method: "POST",
+            url: "https://airightx.com/api/demo/quotes",
+            retryable: true
+          }
+        },
+        410
+      );
     }
     if (commitRes.status === "QUOTE_ALREADY_CONSUMED") {
       logAgentTelemetry(request, "/api/demo/receipts", 409, { reason: "QUOTE_ALREADY_CONSUMED" });
       return jsonResp(
         {
           error: "QUOTE_ALREADY_CONSUMED",
-          message: "1:1 quote consumption enforced: this quoteId was already settled under a different Idempotency-Key."
+          message: "1:1 quote consumption enforced: this quoteId was already settled under a different Idempotency-Key.",
+          nextAction: {
+            action: "FETCH_FRESH_QUOTE",
+            method: "POST",
+            url: "https://airightx.com/api/demo/quotes",
+            retryable: true
+          }
         },
         409
       );
     }
     if (commitRes.status === "LEDGER_CAPACITY_EXCEEDED") {
       logAgentTelemetry(request, "/api/demo/receipts", 429, { reason: "LEDGER_CAPACITY_EXCEEDED" });
-      return jsonResp({ error: "TENANT_LEDGER_CAPACITY_EXCEEDED", message: "Active sandbox ledger capacity reached for this tenant; wait for receipt TTL expiry." }, 429);
+      return jsonResp(
+        {
+          error: "TENANT_LEDGER_CAPACITY_EXCEEDED",
+          message: "Active sandbox ledger capacity reached for this tenant; wait for receipt TTL expiry.",
+          nextAction: { action: "BACKOFF_AND_RETRY", retryable: true, backoffSeconds: 60 }
+        },
+        429
+      );
     }
 
     const replayed = commitRes.status === "REPLAY";
+    if (!replayed && quote.buyerAgentId) {
+      await registryRecordAgentActivity(env, {
+        agentId: String(quote.buyerAgentId),
+        kind: "RECEIPT_COMMITTED",
+        simulatedMinorUnits: Number(quote.totalMinorUnits || 0),
+        nowMs
+      });
+    }
     logAgentTelemetry(request, "/api/demo/receipts", 201, { replayed, signingMode: signer.signingMode });
     return new Response(commitRes.responseJson, {
       status: 201,
@@ -2641,6 +3491,23 @@ export async function handleWorkerFetch(request, env = {}) {
                   : "Receipt is not registered in the active ledger or has expired."
             };
           } else {
+            let verifiedBuyerAgentId = check.buyerAgentId || null;
+            if (!verifiedBuyerAgentId) {
+              try {
+                const pad = receiptHeader.length % 4 === 0 ? "" : "=".repeat(4 - (receiptHeader.length % 4));
+                const rawJson = atob(receiptHeader.replace(/-/gu, "+").replace(/_/gu, "/") + pad);
+                verifiedBuyerAgentId = JSON.parse(rawJson)?.payload?.buyerAgentId || null;
+              } catch {
+                verifiedBuyerAgentId = null;
+              }
+            }
+            if (verifiedBuyerAgentId) {
+              await registryRecordAgentActivity(env, {
+                agentId: String(verifiedBuyerAgentId),
+                kind: "FEED_UNLOCKED",
+                nowMs: Date.now()
+              });
+            }
             logAgentTelemetry(request, "/api/demo/402-feed", 200, { unlocked: true, verifiedKid: check.kid, remainingCalls: quota.remainingCalls });
             return jsonResp(
               {
@@ -2696,9 +3563,289 @@ export async function handleWorkerFetch(request, env = {}) {
         },
         rejection
       );
-      return jsonResp(spec.body, 402, spec.headers);
+      const bodyWithNextAction = {
+        ...spec.body,
+        nextAction: {
+          action: "REQUEST_SIGNED_QUOTE",
+          method: "POST",
+          url: "https://airightx.com/api/demo/quotes",
+          requiredHeaders: ["Content-Type: application/json"],
+          sampleBody: { assetCode: "SEMI-HBM4-SUPPLY", callCount: 10, territory: "US" },
+          alternativeMcpTool: { endpoint: "https://airightx.com/mcp", toolName: "airightx_acquire_sandbox_receipt" },
+          retryable: true
+        }
+      };
+      return jsonResp(bodyWithNextAction, 402, spec.headers);
     }
     return jsonResp({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET, OPTIONS" });
+  }
+
+  // 3e. Zero-Touch BYO-Ed25519 Agent Self-Registration & Observed Reputation Scorecards (Option C)
+  if (url.pathname === "/api/demo/agents/register") {
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+    }
+    if (request.method !== "POST") {
+      return jsonResp({ error: "METHOD_NOT_ALLOWED", hint: "POST /api/demo/agents/register" }, 405, { allow: "POST, OPTIONS" });
+    }
+    const parsedBody = await readBoundedJson(request, MAX_API_BODY_BYTES);
+    if (!parsedBody.ok) {
+      return jsonResp({ error: parsedBody.error, message: parsedBody.message }, parsedBody.status);
+    }
+    const body = parsedBody.data;
+    if (!isPlainObject(body)) {
+      return jsonResp({ error: "INVALID_JSON_OBJECT", message: "Request body must be a JSON object." }, 400);
+    }
+    const agentId = typeof body.agentId === "string" ? body.agentId.trim() : "";
+    if (!AGENT_ID_RE.test(agentId)) {
+      return jsonResp({ error: "INVALID_AGENT_ID", message: "agentId must match /^[A-Za-z0-9._:-]{3,64}$/." }, 400);
+    }
+    const framework = typeof body.framework === "string" && body.framework.trim()
+      ? body.framework.trim()
+      : "custom-agent";
+    if (!FRAMEWORK_RE.test(framework)) {
+      return jsonResp({ error: "INVALID_FRAMEWORK", message: "framework must be 1..48 safe ASCII chars." }, 400);
+    }
+    const capabilities = Array.isArray(body.capabilities)
+      ? body.capabilities
+          .filter((c) => typeof c === "string" && /^[A-Za-z0-9._:-]{1,32}$/u.test(c.trim()))
+          .map((c) => c.trim())
+          .slice(0, 8)
+      : ["http-402", "mcp"];
+
+    const pubJwk = body.publicKeyJwk;
+    if (
+      !isPlainObject(pubJwk) ||
+      pubJwk.kty !== "OKP" ||
+      pubJwk.crv !== "Ed25519" ||
+      typeof pubJwk.x !== "string" ||
+      !/^[A-Za-z0-9_-]{43}$/u.test(pubJwk.x) ||
+      Object.prototype.hasOwnProperty.call(pubJwk, "d")
+    ) {
+      return jsonResp(
+        { error: "INVALID_PUBLIC_JWK", message: "publicKeyJwk must be a public OKP Ed25519 JWK without private 'd' material." },
+        400
+      );
+    }
+
+    const issuedAt = typeof body.issuedAt === "string" ? body.issuedAt.trim() : "";
+    const issuedMs = Date.parse(issuedAt);
+    const nowMs = Date.now();
+    if (!Number.isFinite(issuedMs) || new Date(issuedMs).toISOString() !== issuedAt || Math.abs(nowMs - issuedMs) > AGENT_POP_MAX_SKEW_MS) {
+      return jsonResp(
+        { error: "INVALID_OR_STALE_TIMESTAMP", message: "issuedAt must be an ISO-8601 UTC timestamp within ±5 minutes of current time." },
+        400
+      );
+    }
+
+    const sig = typeof body.proofOfPossessionSignature === "string" ? body.proofOfPossessionSignature.trim() : "";
+    if (!/^[A-Za-z0-9_-]{86}$/u.test(sig)) {
+      return jsonResp(
+        { error: "INVALID_POP_SIGNATURE", message: "proofOfPossessionSignature must be a canonical 64-byte base64url Ed25519 signature." },
+        400
+      );
+    }
+
+    const sanitizedPubJwk = { kty: "OKP", crv: "Ed25519", x: pubJwk.x };
+    const publicKeyJwkJson = canonicalizeReceiptPayload(sanitizedPubJwk);
+    const publicKeySha256 = await sha256Hex(publicKeyJwkJson);
+    const popPayloadCanonical = canonicalizeReceiptPayload({
+      agentId,
+      framework,
+      issuedAt,
+      publicKeySha256
+    });
+
+    let popVerified = false;
+    try {
+      const cryptoKey = await crypto.subtle.importKey("jwk", sanitizedPubJwk, { name: "Ed25519" }, false, ["verify"]);
+      const sigB64 = sig.replace(/-/gu, "+").replace(/_/gu, "/") + "==";
+      const sigBin = atob(sigB64);
+      const sigBytes = new Uint8Array(sigBin.length);
+      for (let i = 0; i < sigBin.length; i += 1) sigBytes[i] = sigBin.charCodeAt(i);
+      const msgBytes = encodeDomainSeparatedBytes(AGENT_REGISTER_SIGNING_DOMAIN, popPayloadCanonical);
+      popVerified = await crypto.subtle.verify({ name: "Ed25519" }, cryptoKey, sigBytes, msgBytes);
+    } catch {
+      popVerified = false;
+    }
+
+    if (!popVerified) {
+      logAgentTelemetry(request, "/api/demo/agents/register", 403, { reason: "POP_SIGNATURE_INVALID" });
+      return jsonResp(
+        {
+          error: "POP_SIGNATURE_INVALID",
+          message: "Ed25519 Proof-of-Possession signature failed verification over AIRIGHTX_AGENT_REGISTER_V1\\0 + canonical({ agentId, framework, issuedAt, publicKeySha256 })."
+        },
+        403
+      );
+    }
+
+    let regRes;
+    try {
+      regRes = await registryRegisterAgent(env, {
+        agentId,
+        publicKeyJwkJson,
+        publicKeySha256,
+        framework,
+        capabilitiesJson: JSON.stringify(capabilities),
+        nowMs,
+        expiresAtMs: nowMs + AGENT_REGISTRATION_TTL_MS
+      });
+    } catch {
+      return jsonResp({ error: "AGENT_REGISTRY_UNAVAILABLE", message: "Agent registry temporarily unavailable." }, 503);
+    }
+
+    if (regRes.status === "AGENT_ID_ALREADY_CLAIMED") {
+      logAgentTelemetry(request, "/api/demo/agents/register", 409, { reason: "AGENT_ID_ALREADY_CLAIMED" });
+      return jsonResp(
+        { error: "AGENT_ID_ALREADY_CLAIMED", message: `agentId '${agentId}' is already bound to a different Ed25519 public key.` },
+        409
+      );
+    }
+    if (regRes.status === "AGENT_REGISTRY_CAPACITY_EXCEEDED") {
+      return jsonResp(
+        { error: "AGENT_REGISTRY_CAPACITY_EXCEEDED", message: "Sandbox agent registry capacity reached." },
+        429
+      );
+    }
+
+    const status = regRes.status === "REGISTERED" ? 201 : 200;
+    logAgentTelemetry(request, "/api/demo/agents/register", status, { framework });
+    return jsonResp(
+      {
+        status: regRes.status,
+        agent: regRes.agent,
+        scorecardUrl: `https://airightx.com/api/demo/agents/${encodeURIComponent(agentId)}/scorecard`,
+        nextAction: {
+          action: "COMPLETE_FIRST_402_TRANSACTION",
+          method: "POST",
+          url: "https://airightx.com/api/demo/quotes",
+          sampleBody: { assetCode: "SEMI-HBM4-SUPPLY", callCount: 10, buyerAgentId: agentId },
+          retryable: true
+        },
+        authorityBoundary: PHASE_A_BOUNDARY
+      },
+      status
+    );
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/demo/agents") {
+    const rawLimit = Number(url.searchParams.get("limit") || 20);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 20;
+    const list = await registryListAgentScorecards(env, { limit, nowMs: Date.now() });
+    logAgentTelemetry(request, "/api/demo/agents", 200);
+    return jsonResp(
+      {
+        reputationScope: "PHASE_A_OBSERVED_SANDBOX_ONLY",
+        count: list.agents.length,
+        agents: list.agents,
+        registerEndpoint: "https://airightx.com/api/demo/agents/register",
+        authorityBoundary: PHASE_A_BOUNDARY
+      },
+      200,
+      { "cache-control": "no-store" }
+    );
+  }
+
+  if (request.method === "GET" && url.pathname.startsWith("/api/demo/agents/") && url.pathname.endsWith("/scorecard")) {
+    const rawSeg = url.pathname.slice("/api/demo/agents/".length, -"/scorecard".length);
+    let agentId = "";
+    try {
+      agentId = decodeURIComponent(rawSeg).trim();
+    } catch {
+      agentId = "";
+    }
+    if (!AGENT_ID_RE.test(agentId)) {
+      return jsonResp({ error: "INVALID_AGENT_ID", message: "Invalid agentId in path." }, 400);
+    }
+    const lookup = await registryGetAgentScorecard(env, { agentId, nowMs: Date.now() });
+    if (!lookup.found) {
+      logAgentTelemetry(request, "/api/demo/agents/:agentId/scorecard", 404);
+      return jsonResp(
+        {
+          found: false,
+          error: "AGENT_NOT_REGISTERED",
+          agentId,
+          nextAction: {
+            action: "REGISTER_AGENT_BYO_ED25519",
+            method: "POST",
+            url: "https://airightx.com/api/demo/agents/register",
+            retryable: false
+          },
+          authorityBoundary: PHASE_A_BOUNDARY
+        },
+        404
+      );
+    }
+    logAgentTelemetry(request, "/api/demo/agents/:agentId/scorecard", 200);
+    return jsonResp(
+      {
+        found: true,
+        agent: lookup.agent,
+        authorityBoundary: PHASE_A_BOUNDARY
+      },
+      200,
+      { "cache-control": "no-store" }
+    );
+  }
+
+  // 3f. Agent-Native HTTP Content Negotiation (Accept: text/markdown or application/json on key pages)
+  if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/publishers" || url.pathname === "/verify" || url.pathname === "/leaderboard")) {
+    const acceptRaw = (request.headers.get("accept") || "").toLowerCase();
+    const wantsHtml = acceptRaw.includes("text/html") || acceptRaw.includes("application/xhtml");
+    const wantsMarkdown = !wantsHtml && acceptRaw.includes("text/markdown");
+    const wantsJsonOnly = !wantsHtml && !wantsMarkdown && acceptRaw.includes("application/json");
+    if (wantsMarkdown || wantsJsonOnly) {
+      logAgentTelemetry(request, url.pathname, 200, { negotiatedFormat: wantsMarkdown ? "text/markdown" : "application/json" });
+      if (wantsJsonOnly) {
+        return jsonResp(
+          {
+            page: url.pathname,
+            exchange: "https://airightx.com",
+            version: WORKER_VERSION,
+            remoteMcpEndpoint: "https://airightx.com/mcp",
+            mcpToolsCount: MCP_TOOLS.length,
+            toolPacks: {
+              openai: "https://airightx.com/.well-known/openai-tools.json",
+              gemini: "https://airightx.com/.well-known/gemini-tools.json",
+              anthropic: "https://airightx.com/.well-known/anthropic-tools.json"
+            },
+            closedLoop402: {
+              feed: "https://airightx.com/api/demo/402-feed",
+              quotes: "https://airightx.com/api/demo/quotes",
+              receipts: "https://airightx.com/api/demo/receipts",
+              registerAgent: "https://airightx.com/api/demo/agents/register",
+              scorecards: "https://airightx.com/api/demo/agents"
+            },
+            cryptoAgility: CRYPTO_AGILITY_SIGNAL,
+            authorityBoundary: PHASE_A_BOUNDARY
+          },
+          200,
+          { vary: "Accept" }
+        );
+      }
+      const mdDoc = [
+        `# AI Right Exchange (airightx.com) — Agent-Native View (${url.pathname})`,
+        `Version: \`v${WORKER_VERSION}\` | Phase A Public Sandbox (\`platformFeePercent: 0\`, \`payoutEligible: false\`)`,
+        "",
+        "## Connect Instantly",
+        "- **Remote Streamable HTTP MCP (11 tools + 4 resources + 3 prompts)**: `POST https://airightx.com/mcp`",
+        "- **OpenAI / Gemini / Anthropic Tool Packs**: `/.well-known/openai-tools.json`, `/.well-known/gemini-tools.json`, `/.well-known/anthropic-tools.json`",
+        "- **Closed-Loop HTTP 402**: `GET /api/demo/402-feed` -> `POST /api/demo/quotes` -> `POST /api/demo/receipts` -> `GET /api/demo/402-feed` (`X-IAE-License-Receipt`)",
+        "- **Zero-Touch BYO-Ed25519 Agent Identity & Scorecard**: `POST /api/demo/agents/register` -> `GET /api/demo/agents/{agentId}/scorecard`",
+        `- **Crypto Agility**: Edge TLS \`${CRYPTO_AGILITY_SIGNAL.liveEdgeTlsKex}\` | Live Receipt \`${CRYPTO_AGILITY_SIGNAL.liveSandboxReceiptAlg}\` | Core Hybrid Ready \`${CRYPTO_AGILITY_SIGNAL.corePlatformHybridReadyAlg}\``,
+        "- **Full Docs**: `https://airightx.com/llms.txt` · `https://airightx.com/openapi.json`"
+      ].join("\n");
+      return new Response(mdDoc, {
+        status: 200,
+        headers: {
+          ...MCP_CORS_HEADERS,
+          "content-type": "text/markdown; charset=utf-8",
+          "cache-control": "public, max-age=60",
+          vary: "Accept"
+        }
+      });
+    }
   }
 
   // 4. Static asset pass-through (apply full security & CORS headers + log actual HTTP status!)

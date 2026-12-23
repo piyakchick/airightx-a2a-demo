@@ -2,12 +2,12 @@
 
 > Public Phase A Sandbox ($0/mo Cloudflare Workers + SQLite Durable Objects) demonstrating Agent-to-Agent (A2A) HTTP 402 license discovery, domain-separated Ed25519 receipts, atomic 1:1 quote consumption & call-count quota metering, zero-drift BigInt royalty clearing, and fail-closed MCP tooling.
 
-Current Phase: **Phase A Public Sandbox (`v0.2.4`)** (`platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`). Private multi-tenant `/v1/*` clearing APIs (`api.airightx.com`) are not yet publicly deployed.
+Current Phase: **Phase A Public Sandbox (`v0.2.5`)** (`platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`). Private multi-tenant `/v1/*` clearing APIs (`api.airightx.com`) are not yet publicly deployed.
 
 ## Zero-Install Quickstart (Recommended)
-Connect any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** (JSON-RPC 2.0, MCP `2025-03-26`, 8 read-only schema-validated tools, zero credentials required).
+Connect any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** (JSON-RPC 2.0, MCP `2025-06-18` / `2025-03-26`, **11 schema-validated tools with `outputSchema` + 4 live MCP Resources + 3 workflow Prompts**, zero credentials required — including end-to-end sandbox receipt acquisition and 402 feed unlock).
 
-Or run the read-only-by-default stdio package (`@airightx/mcp-server@0.2.4`, 10 tools):
+Or wrap `fetch` in 1 line using **`@airightx/agent-fetch`** (JS/TS) or **`airightx`** (Python 3.10+ stdlib) with local SpendGuard wallet-draining caps, or run the stdio package (`@airightx/mcp-server@0.2.5`, 13 tools):
 ```json
 {
   "mcpServers": {
@@ -24,7 +24,10 @@ Or run the read-only-by-default stdio package (`@airightx/mcp-server@0.2.4`, 10 
 ```
 
 ## Live Public Discovery & Sandbox Endpoints (100% Live on https://airightx.com)
-- [Remote Streamable HTTP MCP Server](https://airightx.com/mcp): 8 tools (`airightx_discover_exchange`, `airightx_probe_http_402`, `airightx_list_seed_catalog`, `airightx_evaluate_marketbench_score`, `airightx_simulate_pinned_quote`, `airightx_simulate_lrm_clearing`, `airightx_generate_402_gate`, `airightx_verify_usage_receipt`).
+- [Remote Streamable HTTP MCP Server](https://airightx.com/mcp): 11 tools (including `airightx_acquire_sandbox_receipt`, `airightx_access_402_feed`, `airightx_get_agent_scorecard`), 4 Resources (`airightx://catalog`, `airightx://jwks`, `airightx://protocol/http-402`, `airightx://agent-card`), and 3 workflow Prompts.
+- **Multi-Framework Native Tool Packs**: [OpenAI](https://airightx.com/.well-known/openai-tools.json) · [Gemini](https://airightx.com/.well-known/gemini-tools.json) · [Anthropic](https://airightx.com/.well-known/anthropic-tools.json).
+- **Agent Content Negotiation**: Send `Accept: text/markdown` or `Accept: application/json` to `/`, `/publishers`, `/verify`, or `/leaderboard` for compact token-efficient machine views (`Vary: Accept`).
+- **Zero-Touch BYO-Ed25519 Agent Identity & Observed Reputation Scorecard**: `POST https://airightx.com/api/demo/agents/register` (Proof-of-Possession Ed25519) -> `GET https://airightx.com/api/demo/agents/{agentId}/scorecard`.
 - [A2A v0.3 Agent Card](https://airightx.com/.well-known/agent-card.json) & [Root Mirror](https://airightx.com/.well-known/agent.json): Machine-readable capabilities and Phase A authority boundaries.
 - [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Lists Remote HTTP (8 tools) and npm stdio (10 tools) configuration.
 - [Public Ed25519 JWKS](https://airightx.com/.well-known/jwks.json): RFC 8037 Ed25519 public key set for verifying domain-separated usage receipts (`POST https://airightx.com/api/verify`, sample fixture at `GET https://airightx.com/api/verify/sample`, browser WebCrypto UI at `https://airightx.com/verify`).

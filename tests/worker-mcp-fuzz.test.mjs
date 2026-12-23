@@ -69,7 +69,21 @@ assert.equal(init.json.result.protocolVersion, "2025-03-26");
 assert.equal(init.json.result.serverInfo.version, WORKER_VERSION);
 assert.equal(init.headers.get("mcp-protocol-version"), "2025-03-26");
 const list = await mcpRpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-assert.equal(list.json.result.tools.length, 8);
+assert.equal(list.json.result.tools.length, 11);
+assert.ok(list.json.result.tools.every((t) => t.outputSchema && t.outputSchema.type === "object"));
+
+// 2b. MCP Resources (4) & Prompts (3)
+const resList = await mcpRpc({ jsonrpc: "2.0", id: 201, method: "resources/list" });
+assert.equal(resList.json.result.resources.length, 4);
+const resCatalog = await mcpRpc({ jsonrpc: "2.0", id: 202, method: "resources/read", params: { uri: "airightx://catalog" } });
+assert.equal(resCatalog.json.result.contents[0].mimeType, "application/json");
+const res402 = await mcpRpc({ jsonrpc: "2.0", id: 203, method: "resources/read", params: { uri: "airightx://protocol/http-402" } });
+assert.equal(res402.json.result.contents[0].mimeType, "text/markdown");
+
+const promptList = await mcpRpc({ jsonrpc: "2.0", id: 204, method: "prompts/list" });
+assert.equal(promptList.json.result.prompts.length, 3);
+const promptGet = await mcpRpc({ jsonrpc: "2.0", id: 205, method: "prompts/get", params: { name: "acquire-licensed-data", arguments: { assetCode: "SEMI-HBM4-SUPPLY", callCount: 5 } } });
+assert.ok(promptGet.json.result.messages[0].content.text.includes("airightx_acquire_sandbox_receipt"));
 
 // 3. Test ALL 8 Remote MCP Tools + Runtime Schema Validation (-32602)
 // 3a. airightx_discover_exchange
@@ -348,10 +362,129 @@ assert.ok(htmlCsp.includes("script-src 'self'") && !htmlCsp.includes("unsafe-inl
 assert.equal((await wFetch("/nonexistent-route", {}, mockAssetsEnv)).status, 404);
 assert.equal((await wFetch("/nonexistent-route")).status, 404);
 
+// 10. Multi-Framework Tool Packs (OpenAI, Gemini, Anthropic) + Content Negotiation (text/markdown & application/json)
+const oaPack = await (await wFetch("/.well-known/openai-tools.json")).json();
+assert.equal(oaPack.tools.length, 11);
+assert.equal(oaPack.tools[0].type, "function");
+const gemPack = await (await wFetch("/.well-known/gemini-tools.json")).json();
+assert.equal(gemPack.functionDeclarations.length, 11);
+const antPack = await (await wFetch("/.well-known/anthropic-tools.json")).json();
+assert.equal(antPack.tools.length, 11);
+assert.ok(antPack.tools[0].input_schema);
+
+const mdHome = await wFetch("/", { headers: { accept: "text/markdown" } }, mockAssetsEnv);
+assert.equal(mdHome.status, 200);
+assert.ok((mdHome.headers.get("content-type") || "").startsWith("text/markdown"));
+assert.equal(mdHome.headers.get("vary"), "Accept");
+assert.ok((await mdHome.text()).includes("Remote Streamable HTTP MCP"));
+
+const jsonHome = await wFetch("/publishers", { headers: { accept: "application/json" } }, mockAssetsEnv);
+assert.equal(jsonHome.status, 200);
+const jsonHomeBody = await jsonHome.json();
+assert.equal(jsonHomeBody.cryptoAgility.liveEdgeTlsKex, "X25519MLKEM768");
+
+// 11. Option C: BYO-Ed25519 Self-Registration + Hijack Defense + End-to-End MCP 402 Unlock + Observed Scorecard!
+const agentKp = generateKeyPairSync("ed25519");
+const agentPubJwk = { kty: "OKP", crv: "Ed25519", x: agentKp.publicKey.export({ format: "jwk" }).x };
+const agentPubHash = createHash("sha256").update(canonicalizeReceiptPayload(agentPubJwk)).digest("hex");
+const regIssuedAt = new Date().toISOString();
+const popCanonical = canonicalizeReceiptPayload({
+  agentId: "agent-fuzz-verified-01",
+  framework: "langgraph",
+  issuedAt: regIssuedAt,
+  publicKeySha256: agentPubHash
+});
+const popSig = ed25519Sign(null, Buffer.from(`AIRIGHTX_AGENT_REGISTER_V1\0${popCanonical}`, "utf8"), agentKp.privateKey).toString("base64url");
+
+const regRes = await wFetch("/api/demo/agents/register", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    agentId: "agent-fuzz-verified-01",
+    framework: "langgraph",
+    publicKeyJwk: agentPubJwk,
+    issuedAt: regIssuedAt,
+    proofOfPossessionSignature: popSig
+  })
+});
+assert.equal(regRes.status, 201);
+
+// Hijack attempt with different key MUST return 409 AGENT_ID_ALREADY_CLAIMED
+const evilKp = generateKeyPairSync("ed25519");
+const evilPubJwk = { kty: "OKP", crv: "Ed25519", x: evilKp.publicKey.export({ format: "jwk" }).x };
+const evilHash = createHash("sha256").update(canonicalizeReceiptPayload(evilPubJwk)).digest("hex");
+const evilPop = canonicalizeReceiptPayload({
+  agentId: "agent-fuzz-verified-01",
+  framework: "evil",
+  issuedAt: regIssuedAt,
+  publicKeySha256: evilHash
+});
+const evilSig = ed25519Sign(null, Buffer.from(`AIRIGHTX_AGENT_REGISTER_V1\0${evilPop}`, "utf8"), evilKp.privateKey).toString("base64url");
+const hijackRes = await wFetch("/api/demo/agents/register", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({
+    agentId: "agent-fuzz-verified-01",
+    framework: "evil",
+    publicKeyJwk: evilPubJwk,
+    issuedAt: regIssuedAt,
+    proofOfPossessionSignature: evilSig
+  })
+});
+assert.equal(hijackRes.status, 409);
+
+// Complete full 402 flow INSIDE Remote MCP using our registered agent!
+const acq = await mcpRpc({
+  jsonrpc: "2.0",
+  id: 301,
+  method: "tools/call",
+  params: {
+    name: "airightx_acquire_sandbox_receipt",
+    arguments: {
+      assetCode: "SEMI-HBM4-SUPPLY",
+      callCount: 4,
+      buyerAgentId: "agent-fuzz-verified-01",
+      idempotencyKey: `mcp-e2e-${randomUUID()}`
+    }
+  }
+});
+assert.equal(acq.json.result.isError, false);
+assert.ok(acq.json.result.structuredContent.receiptHeader);
+assert.equal(acq.json.result.structuredContent.nextAction.action, "UNLOCK_HTTP_402_FEED");
+
+const unlocked = await mcpRpc({
+  jsonrpc: "2.0",
+  id: 302,
+  method: "tools/call",
+  params: {
+    name: "airightx_access_402_feed",
+    arguments: { receiptHeader: acq.json.result.structuredContent.receiptHeader }
+  }
+});
+assert.equal(unlocked.json.result.isError, false);
+assert.equal(unlocked.json.result.structuredContent.unlocked, true);
+assert.equal(unlocked.json.result.structuredContent.quotaMetering.remainingCalls, 3);
+
+const scTool = await mcpRpc({
+  jsonrpc: "2.0",
+  id: 303,
+  method: "tools/call",
+  params: { name: "airightx_get_agent_scorecard", arguments: { agentId: "agent-fuzz-verified-01" } }
+});
+assert.equal(scTool.json.result.isError, false);
+assert.equal(scTool.json.result.structuredContent.found, true);
+assert.equal(scTool.json.result.structuredContent.agent.observedMetrics.completedReceipts, 1);
+assert.equal(scTool.json.result.structuredContent.agent.observedMetrics.unlockedCalls, 1);
+assert.equal(scTool.json.result.structuredContent.agent.scorecard.tier, "TIER_A");
+
 console.log(JSON.stringify({
-  suite: "WORKER_MCP_8_TOOLS_AND_FUZZ",
+  suite: "WORKER_MCP_11_TOOLS_AND_AGENT_UX_FUZZ",
   workerVersion: WORKER_VERSION,
-  all8McpToolsVerified: true,
+  all11McpToolsVerified: true,
+  mcpResourcesAndPromptsVerified: true,
+  multiFrameworkToolPacksVerified: true,
+  agentContentNegotiationVerified: true,
+  byoEd25519AgentScorecardVerified: true,
   lrmPropertyFuzzTrials: 50,
   httpAndJsonRpcFuzzVerified: true,
   promptInjectionFenceVerified: true,

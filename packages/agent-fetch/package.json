@@ -1,0 +1,42 @@
+{
+  "name": "@airightx/agent-fetch",
+  "version": "0.1.0",
+  "description": "Zero-dependency 1-line HTTP 402 buyer client for AI agents: automatic quote/receipt negotiation, local BigInt spend-cap wallet-draining guard, receipt quota caching, and BYO-Ed25519 agent registration for https://airightx.com.",
+  "type": "module",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node ./test-agent-fetch.mjs"
+  },
+  "keywords": [
+    "ai-agent",
+    "http-402",
+    "a2a",
+    "mcp",
+    "ed25519",
+    "licensing",
+    "airightx"
+  ],
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "homepage": "https://airightx.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/piyakchick/airightx-a2a-demo.git",
+    "directory": "packages/agent-fetch"
+  }
+}

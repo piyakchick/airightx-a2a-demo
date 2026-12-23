@@ -191,7 +191,8 @@ try {
 
   // 2. tools/list returns 10 tools
   const listRes = await defaultClient.request("tools/list");
-  assert.equal(listRes.result.tools.length, 10);
+  assert.equal(listRes.result.tools.length, 13);
+  assert.ok(listRes.result.tools.every((t) => t.outputSchema && t.outputSchema.type === "object"));
 
   // 3. Missing required idempotencyKey MUST fail schema validation (-32602) before execution
   const evalMissingIdem = await defaultClient.callTool("iae_evaluate_license", {

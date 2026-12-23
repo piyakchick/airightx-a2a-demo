@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AI Right Exchange (airightx.com) Public Sandbox & Discovery API",
-    "version": "0.2.4",
+    "version": "0.2.5",
     "summary": "Live Cloudflare Workers ($0/mo) public sandbox: Remote Streamable HTTP MCP, closed-loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 unlock with SQLite Durable Object idempotency/quota, JWKS verifier, and @airightx/gate-402@0.2.2 machine spec.",
     "description": "Every endpoint listed in this specification is 100% live on https://airightx.com (Cloudflare Workers Free Tier + SQLite Durable Objects). Phase A non-binding simulation boundary: platformFeePercent=0, legalAuthority=false, financialAuthority=false, payoutEligible=false. Planned private multi-tenant /v1/* clearing APIs (api.airightx.com) are not publicly deployed yet and are intentionally excluded from this live OpenAPI contract.",
     "contact": {
@@ -48,6 +48,27 @@
         "operationId": "getPublicEd25519Jwks",
         "summary": "Retrieve RFC 8037 Ed25519 Public JWKS",
         "responses": { "200": { "description": "Public Ed25519 JWK Set", "content": { "application/jwk-set+json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/.well-known/openai-tools.json": {
+      "get": {
+        "operationId": "getOpenAiToolsPack",
+        "summary": "Retrieve Native OpenAI Function Calling Tool Definitions (11 Tools)",
+        "responses": { "200": { "description": "OpenAI tools JSON" } }
+      }
+    },
+    "/.well-known/gemini-tools.json": {
+      "get": {
+        "operationId": "getGeminiToolsPack",
+        "summary": "Retrieve Native Google Gemini Function Declarations (11 Tools)",
+        "responses": { "200": { "description": "Gemini functionDeclarations JSON" } }
+      }
+    },
+    "/.well-known/anthropic-tools.json": {
+      "get": {
+        "operationId": "getAnthropicToolsPack",
+        "summary": "Retrieve Native Anthropic Claude Tool Use Schemas (11 Tools)",
+        "responses": { "200": { "description": "Anthropic tools JSON" } }
       }
     },
     "/mcp": {
@@ -233,6 +254,35 @@
         "summary": "Fail-Closed Human Governance Boundary Probe (Always 403 HUMAN_APPROVAL_REQUIRED)",
         "responses": {
           "403": { "description": "HUMAN_APPROVAL_REQUIRED — agent credentials and spoofed X-Actor-Type headers rejected" }
+        }
+      }
+    },
+    "/api/demo/agents/register": {
+      "post": {
+        "operationId": "registerByoEd25519Agent",
+        "summary": "Zero-Touch BYO-Ed25519 Agent Self-Registration with Proof-of-Possession",
+        "responses": {
+          "201": { "description": "Agent registered and initialized with observed scorecard" },
+          "200": { "description": "Idempotent re-registration with matching Ed25519 public key" },
+          "403": { "description": "Ed25519 Proof-of-Possession signature invalid" },
+          "409": { "description": "agentId already claimed by a different Ed25519 key" }
+        }
+      }
+    },
+    "/api/demo/agents": {
+      "get": {
+        "operationId": "listVerifiedSandboxAgents",
+        "summary": "List Recently Active Registered BYO-Ed25519 Sandbox Agents & Observed Scorecards",
+        "responses": { "200": { "description": "Observed Phase A agent scorecards JSON" } }
+      }
+    },
+    "/api/demo/agents/{agentId}/scorecard": {
+      "get": {
+        "operationId": "getAgentObservedScorecard",
+        "summary": "Retrieve a Registered Agent's Observed Phase A Reliability Scorecard",
+        "responses": {
+          "200": { "description": "Observed agent scorecard JSON" },
+          "404": { "description": "AGENT_NOT_REGISTERED (includes machine-actionable nextAction)" }
         }
       }
     },

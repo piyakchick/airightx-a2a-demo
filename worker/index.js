@@ -85,6 +85,41 @@ export class SandboxLedgerDO extends DurableObject {
       });
     }
 
+    if (url.pathname === "/register-agent") {
+      const result = this.ctx.storage.transactionSync(() => this.repo.registerAgent(body));
+      if (result.status === "REGISTERED" || result.status === "ALREADY_REGISTERED_SAME_KEY") {
+        await this._ensureCleanupAlarm(Number(body.expiresAtMs || 0));
+      }
+      return new Response(JSON.stringify(result), {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8" }
+      });
+    }
+
+    if (url.pathname === "/record-agent-activity") {
+      const result = this.ctx.storage.transactionSync(() => this.repo.recordAgentActivity(body));
+      return new Response(JSON.stringify(result), {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8" }
+      });
+    }
+
+    if (url.pathname === "/get-agent-scorecard") {
+      const result = this.ctx.storage.transactionSync(() => this.repo.getAgentScorecard(body));
+      return new Response(JSON.stringify(result), {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8" }
+      });
+    }
+
+    if (url.pathname === "/list-agent-scorecards") {
+      const result = this.ctx.storage.transactionSync(() => this.repo.listAgentScorecards(body));
+      return new Response(JSON.stringify(result), {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8" }
+      });
+    }
+
     return new Response(JSON.stringify({ error: "NOT_FOUND" }), {
       status: 404,
       headers: { "content-type": "application/json; charset=utf-8" }

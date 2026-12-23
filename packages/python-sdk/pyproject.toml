@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airightx"
+version = "0.1.0"
+description = "Zero-dependency Python buyer client for AI Right Exchange (https://airightx.com): automatic HTTP 402 quote/receipt negotiation, local SpendGuard wallet-draining caps, receipt quota caching, and native OpenAI/Gemini/Anthropic tool packs."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "AI Right Exchange", email = "jangseo37@gmail.com" }]
+keywords = ["ai-agent", "http-402", "mcp", "a2a", "langgraph", "crewai", "airightx"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://airightx.com"
+Repository = "https://github.com/piyakchick/airightx-a2a-demo"

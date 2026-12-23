@@ -2,7 +2,7 @@
   "protocolVersion": "0.3.0",
   "schemaVersion": "1.0.0",
   "name": "AI Right Exchange (airightx.com)",
-  "description": "Cloudflare Workers public sandbox ($0/mo) for Agent-to-Agent (A2A) HTTP 402 license discovery, domain-separated Ed25519 receipts, SQLite Durable Object 1:1 quote consumption & call-count metering, zero-drift BigInt royalty clearing, and Remote Streamable HTTP MCP.",
+  "description": "Cloudflare Workers public sandbox ($0/mo) for Agent-to-Agent (A2A) HTTP 402 license discovery, domain-separated Ed25519 receipts, SQLite Durable Object 1:1 quote consumption & call-count metering, zero-touch BYO-Ed25519 agent scorecards, zero-drift BigInt royalty clearing, and Remote Streamable HTTP MCP (11 tools + 4 resources + 3 prompts).",
   "url": "https://airightx.com",
   "documentationUrl": "https://airightx.com/openapi.json",
   "llmsTxtUrl": "https://airightx.com/llms.txt",
@@ -11,15 +11,22 @@
   "remoteMcpUrl": "https://airightx.com/mcp",
   "jwksUrl": "https://airightx.com/.well-known/jwks.json",
   "liveSandbox402Url": "https://airightx.com/api/demo/402-feed",
+  "agentRegisterUrl": "https://airightx.com/api/demo/agents/register",
+  "agentScorecardsUrl": "https://airightx.com/api/demo/agents",
+  "toolPacks": {
+    "openai": "https://airightx.com/.well-known/openai-tools.json",
+    "gemini": "https://airightx.com/.well-known/gemini-tools.json",
+    "anthropic": "https://airightx.com/.well-known/anthropic-tools.json"
+  },
   "provider": {
     "organization": "AI Right Exchange (airightx.com)",
     "url": "https://airightx.com"
   },
-  "version": "0.2.4",
+  "version": "0.2.5",
   "additionalInterfaces": [
     {
       "transport": "streamable-http",
-      "protocol": "mcp-2025-03-26",
+      "protocol": "mcp-2025-06-18",
       "url": "https://airightx.com/mcp"
     },
     {
@@ -36,6 +43,12 @@
     "financialAuthority": false,
     "payoutEligible": false
   },
+  "cryptoAgility": {
+    "liveEdgeTlsKex": "X25519MLKEM768",
+    "liveSandboxReceiptAlg": "Ed25519",
+    "corePlatformHybridReadyAlg": "Ed25519+ML-DSA-65 (NIST FIPS 204)",
+    "liveSandboxHybridActive": false
+  },
   "capabilities": {
     "streaming": false,
     "pushNotifications": false,
@@ -44,17 +57,21 @@
     "idempotencyRequiredOnMutations": true,
     "cryptographicReceipts": "ED25519_DOMAIN_SEPARATED_V1",
     "http402LicenseDiscovery": true,
-    "mcpServerPackage": "@airightx/mcp-server@0.2.4",
-    "gate402Package": "@airightx/gate-402@0.2.2"
+    "agentContentNegotiation": ["text/markdown", "application/json"],
+    "byoEd25519AgentScorecards": true,
+    "mcpServerPackage": "@airightx/mcp-server@0.2.5",
+    "gate402Package": "@airightx/gate-402@0.2.2",
+    "agentFetchPackage": "@airightx/agent-fetch@0.1.0",
+    "pythonSdkPackage": "airightx@0.1.0"
   },
   "securitySchemes": {
     "sandboxPublic": {
       "type": "open",
-      "description": "Public sandbox endpoints on https://airightx.com require no auth; receipts are signed with domain-separated Ed25519 keys published at /.well-known/jwks.json."
+      "description": "Public sandbox endpoints on https://airightx.com require no auth; receipts are signed with domain-separated Ed25519 keys published at /.well-known/jwks.json; optional BYO-Ed25519 agent registration uses Proof-of-Possession."
     }
   },
   "defaultInputModes": ["application/json", "text/plain"],
-  "defaultOutputModes": ["application/json"],
+  "defaultOutputModes": ["application/json", "text/markdown"],
   "skills": [
     {
       "id": "closed-loop-http-402-sandbox",
@@ -66,6 +83,17 @@
         "POST https://airightx.com/api/demo/quotes",
         "POST https://airightx.com/api/demo/receipts",
         "POST https://airightx.com/api/demo/approve"
+      ]
+    },
+    {
+      "id": "byo-ed25519-agent-reputation",
+      "name": "Zero-Touch BYO-Ed25519 Agent Identity & Observed Reputation Scorecard",
+      "description": "Self-register an agent Ed25519 public key via Proof-of-Possession (POST /api/demo/agents/register) and automatically accrue an observed Phase A sandbox reliability scorecard as 402 transactions complete.",
+      "tags": ["agent-identity", "ed25519", "reputation", "scorecard"],
+      "endpoints": [
+        "POST https://airightx.com/api/demo/agents/register",
+        "GET https://airightx.com/api/demo/agents",
+        "GET https://airightx.com/api/demo/agents/{agentId}/scorecard"
       ]
     },
     {
@@ -81,11 +109,14 @@
     },
     {
       "id": "remote-mcp-tools",
-      "name": "Zero-Install Remote Streamable HTTP MCP Server (8 Tools)",
-      "description": "Invoke 8 schema-validated read-only MCP tools over JSON-RPC 2.0 at https://airightx.com/mcp, including HTTP 402 probing, BigInt LRM clearing, SHA-256 quote pinning, gate-402 snippet generation, and Ed25519 verification.",
-      "tags": ["mcp", "lrm-clearing", "gate-402", "calibration"],
+      "name": "Zero-Install Remote Streamable HTTP MCP Server (11 Tools + 4 Resources + 3 Prompts)",
+      "description": "Invoke 11 schema-validated MCP tools (with outputSchema + structuredContent), 4 live MCP Resources, and 3 workflow Prompts over JSON-RPC 2.0 at https://airightx.com/mcp, or load native OpenAI/Gemini/Anthropic tool packs.",
+      "tags": ["mcp", "lrm-clearing", "gate-402", "calibration", "tool-packs"],
       "endpoints": [
         "POST https://airightx.com/mcp",
+        "GET https://airightx.com/.well-known/openai-tools.json",
+        "GET https://airightx.com/.well-known/gemini-tools.json",
+        "GET https://airightx.com/.well-known/anthropic-tools.json",
         "GET https://airightx.com/publishers.json",
         "GET https://airightx.com/api/publishers/estimate",
         "GET https://airightx.com/api/metrics/public"

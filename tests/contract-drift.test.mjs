@@ -29,8 +29,8 @@ const agentRoot = readJson("web-public/.well-known/agent.json");
 const mcpDiscovery = readJson("web-public/.well-known/mcp.json");
 const openApi = readJson("web-public/openapi.json");
 
-assert.equal(WORKER_VERSION, "0.2.4");
-assert.equal(MCP_SERVER_VERSION, "0.2.4");
+assert.equal(WORKER_VERSION, "0.2.5");
+assert.equal(MCP_SERVER_VERSION, "0.2.5");
 assert.equal(GATE_402_VERSION, "0.2.2");
 assert.equal(rootPkg.version, WORKER_VERSION);
 assert.equal(mcpPkg.version, MCP_SERVER_VERSION);
@@ -53,13 +53,19 @@ assert.equal(
   "agent-card.json and agent.json MUST be byte-identical!"
 );
 
-// Both npm packages MUST include LICENSE on disk
+// All packages MUST include LICENSE on disk
 assert.equal(existsSync(join(ROOT, "packages/gate-402/LICENSE")), true);
+assert.equal(existsSync(join(ROOT, "packages/agent-fetch/LICENSE")), true);
+assert.equal(existsSync(join(ROOT, "packages/python-sdk/LICENSE")), true);
 assert.equal(existsSync(join(ROOT, "mcp-server/LICENSE")), true);
 
-// 2. Exact tool count & tool name parity (8 remote + 10 stdio)
-assert.equal(MCP_TOOLS.length, 8);
-assert.equal(STDIO_TOOLS.length, 10);
+// 2. Exact tool count & tool name parity (11 remote + 13 stdio)
+assert.equal(MCP_TOOLS.length, 11);
+assert.equal(STDIO_TOOLS.length, 13);
+assert.ok(MCP_TOOLS.every((t) => t.outputSchema && t.outputSchema.type === "object"), "Every Remote MCP tool must expose outputSchema!");
+assert.ok(STDIO_TOOLS.every((t) => t.outputSchema && t.outputSchema.type === "object"), "Every stdio MCP tool must expose outputSchema!");
+assert.equal(agentCard.cryptoAgility.liveEdgeTlsKex, "X25519MLKEM768");
+assert.equal(agentCard.cryptoAgility.liveSandboxHybridActive, false);
 assert.deepEqual(
   mcpDiscovery.remoteTools.map((t) => t.name),
   MCP_TOOLS.map((t) => t.name),
@@ -84,12 +90,18 @@ assert.equal(openApi.info.license.name, "Apache-2.0");
 for (const requiredRoute of [
   "/mcp",
   "/.well-known/jwks.json",
+  "/.well-known/openai-tools.json",
+  "/.well-known/gemini-tools.json",
+  "/.well-known/anthropic-tools.json",
   "/api/verify",
   "/api/verify/sample",
   "/api/demo/402-feed",
   "/api/demo/quotes",
   "/api/demo/receipts",
   "/api/demo/approve",
+  "/api/demo/agents/register",
+  "/api/demo/agents",
+  "/api/demo/agents/{agentId}/scorecard",
   "/publishers.json",
   "/api/publishers/estimate",
   "/api/metrics/public",
