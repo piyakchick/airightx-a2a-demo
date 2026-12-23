@@ -1,8 +1,5 @@
 {
   "mcpServers": {
-    "airightx-remote": {
-      "url": "https://airightx.com/mcp"
-    },
     "airightx-stdio": {
       "command": "npx",
       "args": ["-y", "@airightx/mcp-server"],
@@ -10,6 +7,10 @@
         "IAE_PUBLIC_BASE_URL": "https://airightx.com",
         "IAE_MCP_READ_ONLY": "true"
       }
+    },
+    "airightx-remote-bridge": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://airightx.com/mcp"]
     }
   }
 }

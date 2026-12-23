@@ -5,48 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>404 — AI right</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=6" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=6" />
   <link rel="shortcut icon" href="/favicon.ico?v=6" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6" />
+  <link rel="stylesheet" href="/assets/site.css?v=3" />
   <meta name="theme-color" content="#ffffff" />
-  <style>
-    * { box-sizing:border-box; margin:0; padding:0; }
-    body {
-      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;
-      background:linear-gradient(180deg,#f8f7f3 0%,#eef5ff 100%); color:#0a0a0c;
-      display:grid; place-items:center; min-height:100vh; padding:24px;
-    }
-    .box {
-      max-width:520px; width:100%; background:#ffffff; border:1px solid #e4e4e7;
-      border-radius:28px; padding:36px; box-shadow:0 20px 50px rgba(10,10,12,0.06);
-    }
-    .brand { display:inline-flex; align-items:center; gap:10px; font-weight:800; font-size:1.1rem; color:#0a0a0c; text-decoration:none; margin-bottom:20px; }
-    h1 { font-size:1.85rem; font-weight:800; letter-spacing:-0.03em; margin-bottom:10px; }
-    p { color:#52525b; font-size:0.96rem; margin-bottom:20px; }
-    .links { display:flex; flex-direction:column; gap:8px; }
-    .links a {
-      text-decoration:none; color:#0a0a0c; background:#f4f5f7; border:1px solid #e4e4e7;
-      padding:10px 14px; border-radius:12px; font-size:0.9rem; font-weight:600;
-      display:flex; justify-content:space-between;
-    }
-    .links a:hover { border-color:#0a0a0c; }
-    code { font-family:ui-monospace,Consolas,monospace; font-size:0.84rem; color:#52525b; }
-  </style>
 </head>
-<body>
-  <div class="box">
+<body class="page-404">
+  <main class="box-404">
     <a class="brand" href="/">
-      <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><path d="M 46 16 C 34 11 16 14 16 32 C 16 50 34 53 46 48 M 17 32 L 45 32" fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
+        <g fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 49.2 15.8 A 22.2 22.2 0 1 0 49.2 48.2"/>
+          <line x1="12.2" y1="32" x2="46.2" y2="32"/>
+        </g>
+      </svg>
       <span>AI right</span>
     </a>
     <h1>404 — Page not found</h1>
-    <p>Looking for the live AI Agent clearinghouse or machine-readable discovery on <strong>airightx.com</strong>?</p>
-    <div class="links">
+    <p>Looking for the live AI Agent clearinghouse sandbox or machine-readable discovery on <strong>airightx.com</strong>?</p>
+    <nav class="links-404" aria-label="Recovery links">
       <a href="/"><span>Home &amp; Live Sandbox</span><span>→</span></a>
-      <a href="/leaderboard"><span>MarketBench Trust Leaderboard</span><span>→</span></a>
+      <a href="/publishers"><span>Gate-402 Middleware Generator</span><span>→</span></a>
+      <a href="/verify"><span>Ed25519 Receipt Verifier</span><span>→</span></a>
+      <a href="/leaderboard"><span>Calibration Reference &amp; Heuristic</span><span>→</span></a>
       <a href="/.well-known/agent-card.json"><span>A2A v0.3 Agent Card</span><code>/.well-known/agent-card.json</code></a>
       <a href="/.well-known/mcp.json"><span>MCP Auto-Discovery</span><code>/.well-known/mcp.json</code></a>
       <a href="/openapi.json"><span>OpenAPI 3.1 Spec</span><code>/openapi.json</code></a>
       <a href="/llms.txt"><span>LLMs.txt Guide</span><code>/llms.txt</code></a>
-    </div>
-  </div>
+    </nav>
+  </main>
 </body>
 </html>

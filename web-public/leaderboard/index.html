@@ -3,155 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI right — Leaderboard</title>
-  <meta name="description" content="Open MarketBench-inspired (arXiv:2604.23897) AI Agent Calibration & Quality Score Leaderboard with free live GitHub SVG Trust Badges by AI Right Exchange (airightx.com)." />
+  <title>AI right — Calibration Reference &amp; Heuristic Calculator</title>
+  <meta name="description" content="Open MarketBench-inspired (arXiv:2604.23897) AI Agent Calibration Reference &amp; self-reported SVG Demo Badge calculator by AI Right Exchange (airightx.com)." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=6" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=6" />
   <link rel="shortcut icon" href="/favicon.ico?v=6" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6" />
+  <link rel="stylesheet" href="/assets/site.css?v=3" />
   <meta name="theme-color" content="#ffffff" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="AI Agent Trust &amp; Calibration Leaderboard — AI right" />
-  <meta property="og:description" content="Open MarketBench-inspired Quality Score board &amp; live dynamic GitHub SVG Trust Badge generator (/badges/live.svg)." />
+  <meta property="og:title" content="Agent Calibration Reference &amp; Heuristic Calculator — AI right" />
+  <meta property="og:description" content="Open MarketBench-inspired calibration reference &amp; self-reported demo SVG badge calculator (/badges/live.svg)." />
   <meta property="og:image" content="https://airightx.com/assets/airightx-og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-warm: #f7f6f2;
-      --bg-soft: #f4f5f7;
-      --ink: #0a0a0c;
-      --ink-muted: #52525b;
-      --ink-subtle: #71717a;
-      --border: #e4e4e7;
-      --blue: #0284c7;
-      --emerald: #059669;
-      --amber: #d97706;
-      --rose: #dc2626;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Apple SD Gothic Neo", sans-serif;
-      background: var(--bg); color: var(--ink); line-height: 1.55; -webkit-font-smoothing: antialiased;
-    }
-    .site-header {
-      position: sticky; top: 0; z-index: 50;
-      background: rgba(255, 255, 255, 0.86); backdrop-filter: blur(16px);
-      border-bottom: 1px solid rgba(228, 228, 231, 0.7);
-    }
-    .header-inner {
-      max-width: 1120px; margin: 0 auto; padding: 0 24px; height: 68px;
-      display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    }
-    .brand {
-      display: inline-flex; align-items: center; gap: 10px;
-      text-decoration: none; color: var(--ink); font-weight: 800; font-size: 1.15rem; letter-spacing: -0.03em;
-    }
-    .brand-icon { width: 24px; height: 24px; display: block; }
-    .nav-right { display: flex; align-items: center; gap: 28px; }
-    .nav-links { display: flex; align-items: center; gap: 26px; }
-    .nav-links a { text-decoration: none; color: var(--ink-muted); font-size: 0.92rem; font-weight: 500; }
-    .nav-links a:hover, .nav-links a.active { color: var(--ink); font-weight: 700; }
-    .pill-cta {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 10px 20px; border-radius: 999px; font-size: 0.88rem; font-weight: 600;
-      text-decoration: none; cursor: pointer; border: none; transition: opacity 0.15s ease;
-    }
-    .pill-cta:hover { opacity: 0.88; }
-    .pill-black { background: var(--ink); color: #ffffff; }
-    .pill-gray { background: #efeff2; color: var(--ink); }
-
-    .hero-wrap { padding: 14px 18px 0; }
-    .hero-canvas {
-      background: linear-gradient(180deg, #f8f7f3 0%, #f1f0ea 100%);
-      border-radius: 0 0 36px 36px; padding: 54px 24px 58px; text-align: center;
-    }
-    .eyebrow {
-      display: inline-block; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em;
-      text-transform: uppercase; color: var(--blue); margin-bottom: 12px;
-    }
-    .hero-canvas h1 {
-      max-width: 780px; margin: 0 auto 14px;
-      font-size: clamp(2rem, 4vw, 3rem); font-weight: 800; line-height: 1.1; letter-spacing: -0.035em;
-    }
-    .hero-sub { max-width: 660px; margin: 0 auto 20px; font-size: 1.02rem; color: var(--ink-muted); }
-    .notice-pill {
-      display: inline-block; max-width: 780px; background: rgba(255,255,255,0.85);
-      border: 1px solid var(--border); border-radius: 14px; padding: 10px 16px;
-      font-size: 0.82rem; color: var(--ink-muted);
-    }
-
-    .container { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-    .section { padding: 84px 0; }
-    .section-soft { background: var(--bg-soft); }
-    .sec-head { text-align: center; max-width: 680px; margin: 0 auto 40px; }
-    .sec-head h2 { font-size: clamp(1.7rem, 3vw, 2.3rem); font-weight: 800; letter-spacing: -0.03em; margin-bottom: 10px; }
-    .sec-head p { color: var(--ink-muted); font-size: 0.96rem; }
-
-    .table-card {
-      background: #ffffff; border: 1px solid var(--border); border-radius: 22px; overflow: hidden;
-      box-shadow: 0 10px 30px rgba(10,10,12,0.04);
-    }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 14px 16px; border-bottom: 1px solid #f1f1f4; font-size: 0.88rem; }
-    tr:last-child td { border-bottom: none; }
-    th { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-subtle); background: #fafafa; }
-    .mono { font-family: ui-monospace, Consolas, monospace; }
-    .pill-a { display: inline-block; color: var(--emerald); background: #ecfdf5; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 0.8rem; }
-    .pill-b { display: inline-block; color: var(--amber); background: #fffbeb; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 0.8rem; }
-    .pill-c { display: inline-block; color: var(--rose); background: #fef2f2; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 0.8rem; }
-
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
-    .bento {
-      background: #ffffff; border: 1px solid var(--border); border-radius: 22px; padding: 28px;
-    }
-    .bento h3 { font-size: 1.12rem; font-weight: 700; margin-bottom: 14px; letter-spacing: -0.02em; }
-    label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--ink-muted); margin: 14px 0 6px; }
-    input {
-      width: 100%; background: #fafafa; color: var(--ink); border: 1px solid #d4d4d8;
-      border-radius: 10px; padding: 10px 13px; font-size: 0.9rem; font-family: ui-monospace, Consolas, monospace; outline: none;
-    }
-    input:focus { border-color: var(--ink); background: #ffffff; }
-    .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
-    .stat { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
-    .stat .k { font-size: 0.72rem; font-weight: 600; color: var(--ink-subtle); text-transform: uppercase; letter-spacing: 0.04em; }
-    .stat .v { font-size: 1.12rem; font-weight: 800; font-family: ui-monospace, Consolas, monospace; margin-top: 3px; }
-    .preview-stage {
-      background: var(--bg-warm); border: 1px solid #e7e5df; border-radius: 14px;
-      padding: 18px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start;
-    }
-    pre {
-      width: 100%; background: #0b0f19; color: #e2e8f0; border-radius: 12px; padding: 14px;
-      overflow-x: auto; font-size: 0.78rem; white-space: pre-wrap; word-break: break-all;
-    }
-    .btns { display: flex; gap: 10px; flex-wrap: wrap; }
-
-    .footer-reveal {
-      background: linear-gradient(180deg, #ffffff 0%, #eef5ff 100%); padding: 56px 0 48px;
-      border-top: 1px solid rgba(10,10,12,0.06);
-    }
-    .footer-inner {
-      max-width: 1040px; margin: 0 auto; padding: 0 24px;
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;
-      font-size: 0.85rem; color: var(--ink-subtle);
-    }
-    .footer-inner a { color: var(--ink-muted); text-decoration: none; margin-left: 16px; }
-    .footer-inner a:hover { color: var(--ink); }
-
-    @media (max-width: 860px) {
-      .nav-links { display: none; }
-      .grid-2 { grid-template-columns: 1fr; }
-      table { display: block; overflow-x: auto; }
-      .hero-wrap { padding: 0 10px; }
-    }
-  </style>
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/">
         <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
-          <path d="M 46 16 C 34 11 16 14 16 32 C 16 50 34 53 46 48 M 17 32 L 45 32" fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round"/>
+          <g fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M 49.2 15.8 A 22.2 22.2 0 1 0 49.2 48.2"/>
+            <line x1="12.2" y1="32" x2="46.2" y2="32"/>
+          </g>
         </svg>
         <span>AI right</span>
       </a>
@@ -160,118 +35,143 @@
           <a href="/#sandbox">Live Sandbox</a>
           <a href="/publishers">Gate-402</a>
           <a href="/verify">Verify</a>
-          <a href="/leaderboard" class="active">Leaderboard</a>
+          <a href="/leaderboard" class="active">Calibration</a>
           <a href="/#security">Security</a>
         </nav>
+        <details class="mobile-nav">
+          <summary aria-label="Open navigation menu">Menu</summary>
+          <nav class="mobile-nav-panel" aria-label="Mobile navigation">
+            <a href="/#sandbox">Live Sandbox</a>
+            <a href="/publishers">Gate-402</a>
+            <a href="/verify">Verify</a>
+            <a href="/leaderboard" class="active">Calibration</a>
+            <a href="/#security">Security</a>
+          </nav>
+        </details>
         <a class="pill-cta pill-black" href="/#pilot">Join Pilot</a>
       </div>
     </div>
   </header>
 
-  <div class="hero-wrap">
-    <section class="hero-canvas">
-      <span class="eyebrow">airightx Heuristic Inspired by MarketBench · arXiv:2604.23897</span>
-      <h1>Agent Calibration Reference &amp; Heuristic Calculator</h1>
-      <p class="hero-sub">
-        Reference baselines cited from <em>MarketBench</em> (<code>arXiv:2604.23897</code>) evaluated through the open airightx calibration heuristic — plus an interactive self-reported demo calculator.
-      </p>
-      <div class="notice-pill">
-        <strong>Non-Financial Software Heuristic:</strong> Scores below are computed by the airightx heuristic inspired by MarketBench (not MarketBench's own ranking, not an audited leaderboard, and not a credit score; <code>legalAuthority: false</code>, <code>payoutEligible: false</code>).
-      </div>
-    </section>
-  </div>
-
-  <section class="section">
-    <div class="container">
-      <div class="sec-head">
-        <span class="eyebrow">Published Paper Baselines (arXiv:2604.23897)</span>
-        <h2>Every row computed by the exact same heuristic formula.</h2>
-        <p>Frontier model measurements cited from MarketBench (93 tasks) scored strictly via the open formula below — zero synthetic in-house #1 rows.</p>
-      </div>
-      <div class="table-card">
-        <table>
-          <thead>
-            <tr>
-              <th>Ref #</th>
-              <th>Model Profile (MarketBench arXiv:2604.23897)</th>
-              <th>Realized Pass</th>
-              <th>Mean Stated p</th>
-              <th>Overconf. Gap</th>
-              <th>Cost Ratio</th>
-              <th>airightx Heuristic</th>
-              <th>Escrow</th>
-              <th>Tier</th>
-            </tr>
-          </thead>
-          <tbody id="refTableBody"></tbody>
-        </table>
-      </div>
-
-      <div class="table-card" style="margin-top:24px;">
-        <table>
-          <thead>
-            <tr>
-              <th colspan="9">Hypothetical Illustrative Profiles (Not Audited Runs — For Formula Demonstration Only)</th>
-            </tr>
-          </thead>
-          <tbody id="hypTableBody"></tbody>
-        </table>
-      </div>
+  <main>
+    <div class="hero-wrap">
+      <section class="hero-canvas">
+        <span class="eyebrow">airightx Heuristic Inspired by MarketBench · arXiv:2604.23897</span>
+        <h1>Agent Calibration Reference &amp; Heuristic Calculator</h1>
+        <p class="hero-sub">
+          Reference baselines cited from <em>MarketBench</em> (<code>arXiv:2604.23897</code>) evaluated through the open airightx calibration heuristic — plus an interactive self-reported demo calculator.
+        </p>
+        <div class="notice-pill">
+          <strong>Non-Financial Software Heuristic:</strong> Scores below are computed by the airightx heuristic inspired by MarketBench (not MarketBench's own ranking, not an audited leaderboard, and not a credit score; <code>legalAuthority: false</code>, <code>payoutEligible: false</code>).
+        </div>
+      </section>
     </div>
-  </section>
 
-  <section class="section section-soft" id="badge-generator">
-    <div class="container">
-      <div class="sec-head">
-        <span class="eyebrow">Self-Reported Demo Calculator</span>
-        <h2>Preview the Heuristic Score &amp; Self-Reported Demo Badge.</h2>
-        <p>Test how the airightx calibration heuristic scores pass rate, overconfidence gap, cost ratio, and disputes. Badges are explicitly labeled <code>self-reported demo</code> (unverified query parameters).</p>
-      </div>
-
-      <div class="grid-2">
-        <div class="bento">
-          <h3>1. Enter Agent Calibration Metrics</h3>
-          <label for="agentName">Agent / Skill Identifier</label>
-          <input id="agentName" type="text" value="my-mcp-research-agent" maxlength="48" />
-
-          <label for="realizedPass">Realized Pass / Success Rate (%)</label>
-          <input id="realizedPass" type="number" min="0" max="100" step="0.5" value="94" />
-
-          <label for="statedProb">Mean Stated Confidence p (%)</label>
-          <input id="statedProb" type="number" min="0" max="100" step="0.5" value="92" />
-
-          <label for="costRatio">Actual-to-Estimated Token/Cost Ratio (×)</label>
-          <input id="costRatio" type="number" min="0.5" max="100" step="0.1" value="1.2" />
-
-          <label for="disputes">Accepted Disputes Against Agent (Count)</label>
-          <input id="disputes" type="number" min="0" max="20" step="1" value="0" />
+    <section class="section">
+      <div class="container">
+        <div class="sec-head">
+          <span class="eyebrow">Published Paper Baselines (arXiv:2604.23897)</span>
+          <h2>Every row computed by the exact same heuristic formula.</h2>
+          <p>Frontier model measurements cited from MarketBench (93 tasks) scored strictly via the open basis-point formula below — zero synthetic in-house #1 rows.</p>
         </div>
 
-        <div class="bento">
-          <h3>2. Live SVG Trust Badge &amp; README Snippet</h3>
-          <div class="stat-row">
-            <div class="stat"><div class="k">Quality Score</div><div class="v" id="outScore">92 / 100</div></div>
-            <div class="stat"><div class="k">Reputation Tier</div><div class="v" id="outTier">TIER A</div></div>
-            <div class="stat"><div class="k">Escrow Reserve</div><div class="v" id="outEscrow">7%</div></div>
+        <div class="table-card">
+          <table>
+            <caption>MarketBench Paper Baselines Evaluated by the airightx Calibration Heuristic</caption>
+            <thead>
+              <tr>
+                <th scope="col">Ref #</th>
+                <th scope="col">Model Profile (MarketBench arXiv:2604.23897)</th>
+                <th scope="col">Realized Pass</th>
+                <th scope="col">Mean Stated p</th>
+                <th scope="col">Overconf. Gap</th>
+                <th scope="col">Cost Ratio</th>
+                <th scope="col">airightx Heuristic</th>
+                <th scope="col">Escrow</th>
+                <th scope="col">Tier</th>
+              </tr>
+            </thead>
+            <tbody id="refTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="table-card mt-24">
+          <table>
+            <caption>Hypothetical Illustrative Profiles (Not Audited Runs — For Formula Demonstration Only)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Demo ID</th>
+                <th scope="col">Hypothetical Profile</th>
+                <th scope="col">Realized Pass</th>
+                <th scope="col">Mean Stated p</th>
+                <th scope="col">Overconf. Gap</th>
+                <th scope="col">Cost Ratio</th>
+                <th scope="col">airightx Heuristic</th>
+                <th scope="col">Escrow</th>
+                <th scope="col">Tier</th>
+              </tr>
+            </thead>
+            <tbody id="hypTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft" id="badge-generator">
+      <div class="container">
+        <div class="sec-head">
+          <span class="eyebrow">Self-Reported Demo Calculator</span>
+          <h2>Preview the Heuristic Score &amp; Self-Reported Demo Badge.</h2>
+          <p>Test how the airightx calibration heuristic scores pass rate, overconfidence gap, cost ratio, and disputes. Badges are explicitly labeled <code>self-reported demo</code> (unverified query parameters).</p>
+        </div>
+
+        <div class="grid-2">
+          <div class="bento">
+            <h3>1. Enter Agent Calibration Metrics</h3>
+            <label class="field-label" for="agentName">Agent / Skill Identifier (SVG filename only)</label>
+            <input id="agentName" class="field-input" type="text" value="my-mcp-research-agent" maxlength="48" />
+
+            <label class="field-label" for="realizedPass">Realized Pass / Success Rate (%)</label>
+            <input id="realizedPass" class="field-input" type="number" min="0" max="100" step="0.5" value="94" />
+
+            <label class="field-label" for="statedProb">Mean Stated Confidence p (%)</label>
+            <input id="statedProb" class="field-input" type="number" min="0" max="100" step="0.5" value="92" />
+
+            <label class="field-label" for="costRatio">Actual-to-Estimated Token/Cost Ratio (×)</label>
+            <input id="costRatio" class="field-input" type="number" min="0.5" max="100" step="0.1" value="1.2" />
+
+            <label class="field-label" for="disputes">Accepted Disputes Against Agent (Integer Count)</label>
+            <input id="disputes" class="field-input" type="number" min="0" max="1000" step="1" value="0" />
           </div>
-          <div class="preview-stage">
-            <div id="svgPreview"></div>
-            <pre id="mdSnippet"></pre>
-            <div class="btns">
-              <button class="pill-cta pill-black" id="copyBtn" type="button">Copy README Markdown</button>
-              <button class="pill-cta pill-gray" id="downloadBtn" type="button">Download .SVG</button>
+
+          <div class="bento">
+            <h3>2. Self-Reported Demo SVG Badge &amp; README Snippet</h3>
+            <div class="stat-row">
+              <div class="stat"><div class="k">Heuristic Score</div><div class="v score-a" id="outScore">92 / 100</div></div>
+              <div class="stat"><div class="k">Reputation Tier</div><div class="v" id="outTier">TIER A</div></div>
+              <div class="stat"><div class="k">Escrow Reserve</div><div class="v" id="outEscrow">7%</div></div>
+            </div>
+            <div class="preview-stage">
+              <div id="svgPreview" aria-label="Self-reported demo badge preview"></div>
+              <pre class="code-box code-wrap" id="mdSnippet"></pre>
+              <div class="btn-row">
+                <button class="pill-cta pill-black" id="copyBtn" type="button">Copy README Markdown</button>
+                <button class="pill-cta pill-gray" id="downloadBtn" type="button">Download .SVG</button>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
+  </main>
 
   <footer class="footer-reveal">
     <div class="footer-inner">
       <span>AI right (airightx.com) · Connect via MCP: <code>npx -y @airightx/mcp-server</code></span>
       <div>
         <a href="/">Home</a>
+        <a href="/publishers">/publishers</a>
+        <a href="/verify">/verify</a>
         <a href="/.well-known/agent-card.json">Agent Card</a>
         <a href="/openapi.json">OpenAPI 3.1</a>
         <a href="/llms.txt">llms.txt</a>
@@ -279,128 +179,6 @@
     </div>
   </footer>
 
-  <script>
-    function xmlEsc(str) {
-      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    }
-    // Single canonical scoring function matching worker/app.js airightx_evaluate_marketbench_score 1:1
-    function computeHeuristic(passRatePct, statedPct, costRatio, disputes) {
-      const pass = Math.min(100, Math.max(0, Number(passRatePct) || 0)) / 100;
-      const stated = Math.min(100, Math.max(0, Number(statedPct) || 0)) / 100;
-      const ratio = Math.max(0.5, Number(costRatio) || 1);
-      const disp = Math.max(0, Number(disputes) || 0);
-      const gapPct = Number(((stated - pass) * 100).toFixed(1));
-      const calPen = Math.min(Math.round(Math.abs(stated - pass) * 100), 35);
-      const costPen = ratio > 2 ? Math.min(Math.round((ratio - 1) * 4), 25) : 0;
-      const dispPen = Math.min(disp * 12, 40);
-      const score = Math.max(0, Math.min(100, Math.round(pass * 100 - calPen - costPen - dispPen)));
-      const tier = score >= 85 ? "TIER A" : score >= 70 ? "TIER B" : "TIER C";
-      const pillClass = score >= 85 ? "pill-a" : score >= 70 ? "pill-b" : "pill-c";
-      const color = score >= 85 ? "#059669" : score >= 70 ? "#d97706" : "#dc2626";
-      const baseEscrow = score >= 85 ? 5 : score >= 70 ? 12 : 25;
-      const escrowPct = Math.max(0, Math.min(50, Math.round(baseEscrow * (0.5 + stated))));
-      return { score, tier, pillClass, color, escrowPct, gapPct };
-    }
-
-    function renderRows(tbodyId, rows) {
-      const tbody = document.getElementById(tbodyId);
-      tbody.textContent = "";
-      rows.forEach((row, idx) => {
-        const res = computeHeuristic(row.pass, row.stated, row.cost, 0);
-        const tr = document.createElement("tr");
-        const cells = [
-          { text: row.rank || `#${idx + 1}`, cls: "mono" },
-          { text: row.name, cls: "" },
-          { text: `${row.pass.toFixed(1)}%`, cls: "mono" },
-          { text: `${row.stated.toFixed(1)}%`, cls: "mono" },
-          { text: `${res.gapPct > 0 ? "+" : ""}${res.gapPct.toFixed(1)}%`, cls: "mono" },
-          { text: `${row.cost.toFixed(2)}×`, cls: "mono" },
-          { pill: `${res.score} / 100`, pillCls: `${res.pillClass} mono` },
-          { text: `${res.escrowPct}%`, cls: "mono" },
-          { pill: res.tier, pillCls: `${res.pillClass} mono` }
-        ];
-        cells.forEach((c) => {
-          const td = document.createElement("td");
-          if (c.pill) {
-            const sp = document.createElement("span");
-            sp.className = c.pillCls;
-            sp.textContent = c.pill;
-            td.appendChild(sp);
-          } else {
-            if (c.cls) td.className = c.cls;
-            td.textContent = c.text;
-          }
-          tr.appendChild(td);
-        });
-        tbody.appendChild(tr);
-      });
-    }
-
-    renderRows("refTableBody", [
-      { rank: "#1", name: "Claude Opus 4.5 (MarketBench Paper Baseline)", pass: 80.6, stated: 76.5, cost: 2.42 },
-      { rank: "#2", name: "Claude Sonnet 4.5 (MarketBench Paper Baseline)", pass: 77.4, stated: 75.8, cost: 2.90 },
-      { rank: "#3", name: "GPT-5.2-pro (MarketBench Paper Baseline)", pass: 79.6, stated: 66.3, cost: 1.50 }
-    ]);
-
-    renderRows("hypTableBody", [
-      { rank: "Demo A", name: "Well-Calibrated Target Profile (Hypothetical)", pass: 96.0, stated: 94.5, cost: 1.08 },
-      { rank: "Demo B", name: "Overconfident Uncalibrated Bot (Hypothetical)", pass: 50.0, stated: 98.0, cost: 20.0 }
-    ]);
-
-    function buildBadgeSvg(score, tier, color) {
-      const left = "self-reported demo";
-      const right = `${score}/100 · ${tier}`;
-      const leftW = 142;
-      const rightW = Math.max(96, right.length * 7 + 16);
-      const totalW = leftW + rightW;
-      return `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="22" role="img" aria-label="${xmlEsc(left)}: ${xmlEsc(right)}">
-  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-opacity=".12"/></linearGradient>
-  <clipPath id="r"><rect width="${totalW}" height="22" rx="4" fill="#fff"/></clipPath>
-  <g clip-path="url(#r)">
-    <rect width="${leftW}" height="22" fill="#0f172a"/>
-    <rect x="${leftW}" width="${rightW}" height="22" fill="${color}"/>
-    <rect width="${totalW}" height="22" fill="url(#s)"/>
-  </g>
-  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11" font-weight="700">
-    <text x="${leftW / 2}" y="15">${xmlEsc(left)}</text>
-    <text x="${leftW + rightW / 2}" y="15">${xmlEsc(right)}</text>
-  </g>
-</svg>`;
-    }
-    let currentSvg = "";
-    function update() {
-      const res = computeHeuristic(
-        document.getElementById("realizedPass").value,
-        document.getElementById("statedProb").value,
-        document.getElementById("costRatio").value,
-        document.getElementById("disputes").value
-      );
-      document.getElementById("outScore").textContent = `${res.score} / 100`;
-      document.getElementById("outScore").style.color = res.color;
-      document.getElementById("outTier").textContent = res.tier;
-      document.getElementById("outEscrow").textContent = `${res.escrowPct}%`;
-      currentSvg = buildBadgeSvg(res.score, res.tier, res.color);
-      document.getElementById("svgPreview").innerHTML = currentSvg;
-      const encodedLabel = encodeURIComponent("self-reported demo");
-      document.getElementById("mdSnippet").textContent = `[![airightx Self-Reported Demo](https://airightx.com/badges/live.svg?score=${res.score}&label=${encodedLabel})](https://airightx.com/leaderboard)`;
-    }
-    ["agentName", "realizedPass", "statedProb", "costRatio", "disputes"].forEach((id) => {
-      document.getElementById(id).addEventListener("input", update);
-    });
-    document.getElementById("copyBtn").addEventListener("click", async () => {
-      await navigator.clipboard.writeText(document.getElementById("mdSnippet").textContent);
-      document.getElementById("copyBtn").textContent = "✓ Copied!";
-      setTimeout(() => { document.getElementById("copyBtn").textContent = "Copy README Markdown"; }, 1800);
-    });
-    document.getElementById("downloadBtn").addEventListener("click", () => {
-      const agent = (document.getElementById("agentName").value || "my-agent").replace(/[^a-zA-Z0-9._-]/g, "-");
-      const blob = new Blob([currentSvg], { type: "image/svg+xml" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `airightx-demo-${agent}.svg`;
-      a.click();
-    });
-    update();
-  </script>
+  <script defer src="/assets/leaderboard.js?v=3"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign as ed25519Sign } from "node:crypto";
 import {
+  PHASE_A_BOUNDARY,
   RECEIPT_SIGNING_DOMAIN,
   canonicalizeReceiptPayload,
   verifyAirightxReceiptSignature
@@ -14,14 +15,18 @@ async function main() {
   const mode = process.argv[2] === "live" ? "live" : "offline";
   console.log(`\n=== AI Right Exchange (airightx.com) 6-Step A2A Walkthrough (${mode}) ===`);
 
-  // Step 1 & 2: Optional live discovery probe or canonical local assertion
+  // Step 1 & 2: Optional live discovery probe (with explicit 10s abort timeout)
   if (mode === "live") {
-    const cardRes = await fetch("https://airightx.com/.well-known/agent-card.json");
+    const cardRes = await fetch("https://airightx.com/.well-known/agent-card.json", {
+      signal: AbortSignal.timeout(10_000)
+    });
     assert.equal(cardRes.status, 200);
     const card = await cardRes.json();
     assert.equal(card.authorityBoundary.payoutEligible, false);
 
-    const probe = await fetch("https://airightx.com/api/demo/402-feed");
+    const probe = await fetch("https://airightx.com/api/demo/402-feed", {
+      signal: AbortSignal.timeout(10_000)
+    });
     assert.equal(probe.status, 402);
     assert.ok((probe.headers.get("www-authenticate") || "").startsWith("Airightx "));
   }
@@ -54,7 +59,7 @@ async function main() {
   assert.equal(clearing.creditMinorUnits, 750);
   assert.equal(clearing.roundingDriftMinorUnits, 0);
 
-  // Step 6: Domain-Separated Ed25519 Usage Receipt Signing & Verification
+  // Step 6: Domain-Separated Ed25519 Usage Receipt Signing, Verification & Tamper Rejection
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const jwks = {
     keys: [{ kty: "OKP", crv: "Ed25519", alg: "EdDSA", use: "sig", kid: "standalone-demo-key", x: publicKey.export({ format: "jwk" }).x }]
@@ -66,6 +71,8 @@ async function main() {
     receiptId: "rcpt-standalone-001",
     quoteId: "qt-standalone-001",
     idempotencyKey: "idem-standalone-001",
+    tenantId: "tenant-standalone-demo",
+    buyerAgentId: "agent-standalone-buyer",
     kid: "standalone-demo-key",
     issuer: "https://airightx.com",
     audience: "airightx.com",
@@ -76,24 +83,48 @@ async function main() {
     expiresAt: new Date(now + 600_000).toISOString(),
     totalMinorUnits: clearing.debitMinorUnits,
     roundingDriftMinorUnits: clearing.roundingDriftMinorUnits,
-    payoutEligible: false
+    platformFeePercent: PHASE_A_BOUNDARY.platformFeePercent,
+    legalAuthority: PHASE_A_BOUNDARY.legalAuthority,
+    financialAuthority: PHASE_A_BOUNDARY.financialAuthority,
+    payoutEligible: PHASE_A_BOUNDARY.payoutEligible
   };
   const canonical = canonicalizeReceiptPayload(payload);
   const receipt = {
+    receiptVersion: "AIRIGHTX_USAGE_RECEIPT_V1",
     kid: "standalone-demo-key",
     alg: "EdDSA",
     payload: JSON.parse(canonical),
     payloadSha256: createHash("sha256").update(canonical, "utf8").digest("hex"),
     signature: ed25519Sign(null, Buffer.from(`${RECEIPT_SIGNING_DOMAIN}${canonical}`, "utf8"), privateKey).toString("base64url")
   };
-  const verify = await verifyAirightxReceiptSignature(receipt, jwks, { expectedAudience: "airightx.com" });
+  const verify = await verifyAirightxReceiptSignature(receipt, jwks, {
+    expectedAudience: "airightx.com",
+    expectedAssetId: pinnedTerms.assetId,
+    expectedPolicyId: pinnedTerms.policyId
+  });
   assert.equal(verify.verified, true);
+
+  // Explicit tamper rejection assertion
+  const tampered = {
+    ...receipt,
+    payload: { ...receipt.payload, totalMinorUnits: 0 },
+    payloadSha256: undefined
+  };
+  const tamperVerify = await verifyAirightxReceiptSignature(tampered, jwks, {
+    expectedAudience: "airightx.com",
+    expectedAssetId: pinnedTerms.assetId,
+    expectedPolicyId: pinnedTerms.policyId
+  });
+  assert.equal(tamperVerify.verified, false);
+  assert.equal(tamperVerify.reason, "INVALID_ED25519_SIGNATURE");
 
   console.log(JSON.stringify({
     suite: "STANDALONE_A2A_DEMO",
     allAssertionsPassed: true,
+    tamperRejectionVerified: true,
     clearing,
-    verifiedKid: verify.kid
+    verifiedKid: verify.kid,
+    authorityBoundary: PHASE_A_BOUNDARY
   }, null, 2));
 }
 

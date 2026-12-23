@@ -19,9 +19,9 @@ const privJwk = {
 
 /**
  * Wraps Node's built-in node:sqlite DatabaseSync with the exact Cloudflare Durable Object
- * `ctx.storage.sql.exec(query, ...params)` cursor contract + DO Stub `fetch` interface!
+ * `ctx.storage.sql.exec(query, ...params)` cursor contract (including RETURNING clauses!) + DO Stub `fetch` interface!
  */
-function createSqliteBackedDoNamespace() {
+export function createSqliteBackedDoNamespace() {
   const shards = new Map();
   function getShard(name) {
     if (!shards.has(name)) {
@@ -34,7 +34,7 @@ function createSqliteBackedDoNamespace() {
             return { toArray: () => [] };
           }
           const stmt = db.prepare(trimmed);
-          if (/^SELECT\b/iu.test(trimmed)) {
+          if (/^SELECT\b/iu.test(trimmed) || /\bRETURNING\b/iu.test(trimmed)) {
             const rows = stmt.all(...params);
             return { toArray: () => rows };
           }
@@ -134,20 +134,31 @@ const race10 = await Promise.all(
   )
 );
 assert.equal(race10.every((x) => x.status === 201), true);
-const uniqueReceiptIds = new Set(race10.map((x) => x.body.receipt.payload.receiptId));
-assert.equal(uniqueReceiptIds.size, 1, "10 concurrent retries MUST yield exactly ONE unique receiptId!");
-assert.equal(race10.filter((x) => x.replayed === "false").length, 1, "Exactly 1 request must commit");
-assert.equal(race10.filter((x) => x.replayed === "true").length, 9, "Exactly 9 requests must replay");
+assert.equal(new Set(race10.map((x) => x.body.receipt.payload.receiptId)).size, 1);
+assert.equal(race10.filter((x) => x.replayed === "false").length, 1);
+assert.equal(race10.filter((x) => x.replayed === "true").length, 9);
+
+// =========================================================================
+// ADV-02b: 10-way concurrent GET /api/demo/402-feed quota race (callCount = 5 -> EXACTLY 5 HTTP 200 + 5 HTTP 402)!
+// =========================================================================
+const receiptHdrForQuotaRace = race10[0].body.receiptHeader;
+const quotaRace10 = await Promise.all(
+  Array.from({ length: 10 }, () =>
+    wFetch("/api/demo/402-feed", { headers: { "x-iae-license-receipt": receiptHdrForQuotaRace } })
+      .then((r) => ({ status: r.status, err: r.headers.get("x-iae-receipt-error") }))
+  )
+);
+assert.equal(quotaRace10.filter((x) => x.status === 200).length, 5, "Exactly 5 of 10 concurrent feed unlocks may succeed for callCount=5!");
+assert.equal(quotaRace10.filter((x) => x.status === 402 && x.err === "RECEIPT_QUOTA_EXHAUSTED").length, 5);
 
 // =========================================================================
 // ADV-03: 5-way concurrent distinct-Idempotency-Key race against ONE quote (1:1 consumption)!
 // =========================================================================
-const qOneRes = await wFetch("/api/demo/quotes", {
+const qOne = await (await wFetch("/api/demo/quotes", {
   method: "POST",
   headers: { "content-type": "application/json", "x-tenant-id": tenantA },
   body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 3, territory: "US" })
-});
-const qOne = await qOneRes.json();
+})).json();
 const quoteRace5 = await Promise.all(
   Array.from({ length: 5 }, (_, i) =>
     wFetch("/api/demo/receipts", {
@@ -162,7 +173,7 @@ const quoteRace5 = await Promise.all(
     }).then(async (r) => ({ status: r.status, body: await r.json() }))
   )
 );
-assert.equal(quoteRace5.filter((x) => x.status === 201).length, 1, "Exactly 1 settlement may consume a quote!");
+assert.equal(quoteRace5.filter((x) => x.status === 201).length, 1);
 assert.equal(quoteRace5.filter((x) => x.status === 409 && x.body.error === "QUOTE_ALREADY_CONSUMED").length, 4);
 
 // =========================================================================
@@ -191,18 +202,42 @@ const [cRes1, cRes2] = await Promise.all([
     body: JSON.stringify({ kid: qC2.kid, quote: qC2.quote, quoteSignature: qC2.quoteSignature, expectedPolicySnapshotHash: qC2.quote.policySnapshotHash })
   })
 ]);
-const conflictStatuses = [cRes1.status, cRes2.status].sort((a, b) => a - b);
-assert.deepEqual(conflictStatuses, [201, 409], "Concurrent conflicting payloads MUST produce exactly [201, 409]!");
+assert.deepEqual([cRes1.status, cRes2.status].sort((a, b) => a - b), [201, 409]);
 
 // =========================================================================
-// ADV-05: Cross-tenant isolation, omitted-header bypass, & ':' delimiter collision attack!
+// ADV-05: Cross-tenant isolation (including identical Idempotency-Key across two tenants!), omitted-header, & ':' block!
 // =========================================================================
+const sharedIdemAcrossTenants = `shared-idem-${randomUUID()}`;
+const qTen1 = await (await wFetch("/api/demo/quotes", {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-tenant-id": "tenant-iso-one" },
+  body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 1, territory: "US" })
+})).json();
+const qTen2 = await (await wFetch("/api/demo/quotes", {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-tenant-id": "tenant-iso-two" },
+  body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 2, territory: "US" })
+})).json();
+const rTen1 = await wFetch("/api/demo/receipts", {
+  method: "POST",
+  headers: { "content-type": "application/json", "idempotency-key": sharedIdemAcrossTenants, "x-tenant-id": "tenant-iso-one" },
+  body: JSON.stringify({ kid: qTen1.kid, quote: qTen1.quote, quoteSignature: qTen1.quoteSignature, expectedPolicySnapshotHash: qTen1.quote.policySnapshotHash })
+});
+const rTen2 = await wFetch("/api/demo/receipts", {
+  method: "POST",
+  headers: { "content-type": "application/json", "idempotency-key": sharedIdemAcrossTenants, "x-tenant-id": "tenant-iso-two" },
+  body: JSON.stringify({ kid: qTen2.kid, quote: qTen2.quote, quoteSignature: qTen2.quoteSignature, expectedPolicySnapshotHash: qTen2.quote.policySnapshotHash })
+});
+assert.equal(rTen1.status, 201);
+assert.equal(rTen2.status, 201, "Distinct tenants using identical Idempotency-Key MUST be isolated!");
+assert.notEqual((await rTen1.json()).receipt.payload.receiptId, (await rTen2.json()).receipt.payload.receiptId);
+
 const badColonTenant = await wFetch("/api/demo/quotes", {
   method: "POST",
   headers: { "content-type": "application/json", "x-tenant-id": "foo:bar" },
   body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY" })
 });
-assert.equal(badColonTenant.status, 400, "':' in X-Tenant-Id MUST be rejected fail-closed!");
+assert.equal(badColonTenant.status, 400);
 
 const crossTenant = await wFetch("/api/demo/receipts", {
   method: "POST",
@@ -216,10 +251,10 @@ const omittedTenant = await wFetch("/api/demo/receipts", {
   headers: { "content-type": "application/json", "idempotency-key": `omit-${randomUUID()}` },
   body: JSON.stringify({ kid: qOne.kid, quote: qOne.quote, quoteSignature: qOne.quoteSignature, expectedPolicySnapshotHash: qOne.quote.policySnapshotHash })
 });
-assert.equal(omittedTenant.status, 403, "Omitted X-Tenant-Id MUST fail closed on non-default tenant quote!");
+assert.equal(omittedTenant.status, 403);
 
 // =========================================================================
-// ADV-06: Quote-expiry-after-commit recovery in REAL SQLite SandboxLedgerRepository!
+// ADV-06: SQLite SandboxLedgerRepository Replay-After-Expiry, Replay-After-Catalog-Mismatch, getNextExpiryMs & pruneExpiredBatch!
 // =========================================================================
 const repoA = doNs.getRepo(tenantA);
 const now = Date.now();
@@ -230,6 +265,7 @@ const commitFirst = repoA.commitOrReplaySettlement({
   idempotencyKey: "ik-exp-recovery",
   bindingHash: "bh-exp-recovery",
   quoteExpired: false,
+  quoteExpiresAtMs: now + 300_000,
   candidateReceiptId: "rcpt-exp-recovery",
   candidateMaxCalls: 1,
   candidateExpiresAtMs: now + 600_000,
@@ -238,7 +274,7 @@ const commitFirst = repoA.commitOrReplaySettlement({
 });
 assert.equal(commitFirst.status, "COMMITTED");
 
-// Retry AFTER quote expired (quoteExpired: true) MUST STILL REPLAY the committed receipt!
+// Retry AFTER quote expired OR catalog mutated MUST STILL REPLAY committed receipt!
 const replayAfterQuoteExp = repoA.commitOrReplaySettlement({
   storeKey: "sk-exp-recovery",
   tenantId: tenantA,
@@ -246,6 +282,7 @@ const replayAfterQuoteExp = repoA.commitOrReplaySettlement({
   idempotencyKey: "ik-exp-recovery",
   bindingHash: "bh-exp-recovery",
   quoteExpired: true,
+  policySnapshotMismatch: true,
   candidateReceiptId: "rcpt-should-not-use",
   candidateMaxCalls: 1,
   candidateExpiresAtMs: now + 600_000,
@@ -271,13 +308,17 @@ const brandNewExpired = repoA.commitOrReplaySettlement({
 });
 assert.equal(brandNewExpired.status, "QUOTE_EXPIRED");
 
-// Quota metering directly in SQLite: call 1 allowed, call 2 exhausted
-assert.equal(repoA.consumeReceiptQuota({ receiptId: "rcpt-exp-recovery", nowMs: now }).allowed, true);
-const qEx = repoA.consumeReceiptQuota({ receiptId: "rcpt-exp-recovery", nowMs: now });
-assert.equal(qEx.allowed, false);
-assert.equal(qEx.reason, "RECEIPT_QUOTA_EXHAUSTED");
+// Direct HTTP 410 QUOTE_EXPIRED via SandboxLedgerRepository
+assert.equal(repoA.consumeReceiptQuota({ tenantId: tenantA, receiptId: "rcpt-exp-recovery", nowMs: now }).allowed, true);
+assert.equal(repoA.consumeReceiptQuota({ tenantId: tenantA, receiptId: "rcpt-exp-recovery", nowMs: now }).reason, "RECEIPT_QUOTA_EXHAUSTED");
 
-// Also verify InMemoryTenantLedgerStore parity
+// Verify getNextExpiryMs() and alarm-driven pruneExpiredBatch(future, 250, true) clean up expired SQLite rows cleanly!
+const nextExp = repoA.getNextExpiryMs();
+assert.ok(Number.isFinite(nextExp) && nextExp > now);
+repoA.pruneExpiredBatch(now + 10_000_000, 250, true);
+assert.equal(repoA.getNextExpiryMs(), null, "All expired SQLite DO rows MUST be pruned when past max TTL!");
+
+// Verify InMemoryTenantLedgerStore non-evicting read & capacity fail-closed
 const memStore = new InMemoryTenantLedgerStore();
 assert.equal(
   memStore.commitOrReplaySettlement({
@@ -287,6 +328,11 @@ assert.equal(
   }).status,
   "COMMITTED"
 );
+// Reading unknown tenant quota MUST NOT allocate/evict buckets!
+for (let i = 0; i < 300; i++) {
+  assert.equal(memStore.consumeReceiptQuota({ tenantId: `nonexistent-${i}`, receiptId: "r-none", nowMs: now }).reason, "RECEIPT_NOT_ISSUED");
+}
+// Original tenant t1 MUST STILL BE INTACT (not evicted by read-only DoS!)
 assert.equal(memStore.consumeReceiptQuota({ tenantId: "t1", receiptId: "r1", nowMs: now }).allowed, true);
 assert.equal(memStore.consumeReceiptQuota({ tenantId: "t1", receiptId: "r1", nowMs: now }).reason, "RECEIPT_QUOTA_EXHAUSTED");
 
@@ -295,9 +341,10 @@ console.log(JSON.stringify({
   mockServerLinesExecuted: 0,
   approveSpoofBlocked403: true,
   concurrent10WayIdempotencySingleReceipt: true,
+  concurrent10WayQuotaRaceExact5of10: true,
   concurrent5WayQuoteOneToOneEnforced: true,
   concurrentConflict201And409: true,
-  crossTenantAndColonCollisionBlocked: true,
-  expiredQuoteReplayRecoveryVerified: true,
-  sqliteDurableObjectRepoVerified: true
+  crossTenantIdenticalIdempotencyIsolated: true,
+  expiredAndCatalogDriftReplayRecoveryVerified: true,
+  sqliteDoAlarmPruneAndNonEvictingReadVerified: true
 }, null, 2));

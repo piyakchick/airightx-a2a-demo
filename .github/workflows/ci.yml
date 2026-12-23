@@ -1,4 +1,4 @@
-name: CI (Portable Suite, Worker Dry-Run & Docker Smoke)
+name: CI (Portable Suite, Cross-OS Matrix, Worker Dry-Run & Docker Smoke)
 
 on:
   push:
@@ -12,10 +12,17 @@ permissions:
 
 jobs:
   portable-suite:
-    name: Portable Suite (Node 24 — Gate-402, SQLite DO, Worker MCP/Fuzz, Stdio MCP, Drift)
-    runs-on: ubuntu-latest
+    name: Portable Suite (${{ matrix.os }} · Node 24)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -27,27 +34,58 @@ jobs:
         run: node ./tests/worker-mcp-fuzz.test.mjs
       - name: Run real-worker & SQLite DO adversarial concurrency suite
         run: node ./examples/adversarial-boundary-test.mjs
-      - name: Run zero-skip closed-loop 402 suite (local)
+      - name: Run zero-skip closed-loop 402 suite (local SQLite DO)
         run: node ./examples/test-closed-loop-402.mjs local
       - name: Run Option A contract-drift & truthfulness suite
         run: node ./tests/contract-drift.test.mjs
       - name: Run standalone 6-step A2A walkthrough
         run: node ./examples/standalone-a2a-demo.mjs
-      - name: Verify Cloudflare Worker bundle dry-run
-        run: npx -y wrangler@4 deploy --dry-run
+      - name: Verify Cloudflare Worker bundle dry-run (Linux)
+        if: runner.os == 'Linux'
+        run: npx -y wrangler@4.176.1 deploy --dry-run
+
+  package-node-compat:
+    name: Package Engine Compatibility (Node 20 gate-402 · Node 22 mcp-server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Verify @airightx/gate-402 on Node 20 (engines >=20)
+        run: node ./packages/gate-402/test-gate-402.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify @airightx/mcp-server on Node 22 (engines >=22)
+        run: node ./mcp-server/test-mcp-e2e.mjs
 
   docker-smoke:
     name: Non-Root Docker Build & Stdio Smoke Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build non-root MCP Docker image
         run: docker build -t airightx-mcp-server:ci .
-      - name: Smoke test stdio initialize + tools/list + default read-only lock inside container
+      - name: Assert container runs as non-root UID
         run: |
-          OUT=$(printf '%s\n%s\n' \
+          UID_VAL=$(docker run --rm --entrypoint id airightx-mcp-server:ci -u)
+          echo "Container UID=$UID_VAL"
+          test "$UID_VAL" != "0"
+      - name: Smoke test stdio initialize + tools/list + default MCP_READ_ONLY_LOCKED inside container
+        run: |
+          PKG_VER=$(node -p "require('./mcp-server/package.json').version")
+          OUT=$(printf '%s\n%s\n%s\n' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}' \
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"iae_evaluate_license","arguments":{"policyId":"22222222-2222-4222-8222-222222222222","intendedUseType":"INFERENCE","territory":"US","expectedPolicySnapshotHash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","idempotencyKey":"ci-smoke-idem-01"}}}' \
             | docker run -i --rm airightx-mcp-server:ci)
-          echo "$OUT" | grep -q '"version":"0.2.3"'
+          echo "$OUT" | grep -q "\"version\":\"${PKG_VER}\""
           echo "$OUT" | grep -q '"iae_probe_http_402_license"'
+          echo "$OUT" | grep -q 'MCP_READ_ONLY_LOCKED'

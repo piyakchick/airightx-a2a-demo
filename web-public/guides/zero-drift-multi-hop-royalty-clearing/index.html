@@ -4,72 +4,63 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zero-Drift Multi-Hop AI Royalty Clearing — AI right</title>
-  <meta name="description" content="How airightx.com solves multi-hop AI royalty attribution without floating-point rounding drift using Largest-Remainder integer math, DAG cycle guards, and double-entry dispute reversals." />
+  <meta name="description" content="How airightx.com eliminates floating-point rounding drift using BigInt Largest-Remainder integer math in Phase A, plus planned private /v1/* DAG cycle guards and dispute reversals." />
   <meta property="og:type" content="article" />
   <meta property="og:title" content="Zero-Drift Multi-Hop AI Royalty Clearing: LRM Integer Math &amp; Double-Entry Reversals" />
-  <meta property="og:description" content="Why IEEE-754 floats break agent marketplaces and how airightx.com clears USD/KRW/EUR splits across 8 derivation hops with $0.00 drift." />
+  <meta property="og:description" content="Why IEEE-754 floats break agent marketplaces and how airightx.com clears USD/KRW/EUR splits with $0.00 drift." />
   <meta property="og:image" content="https://airightx.com/assets/airightx-og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#ffffff" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=6" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=6" />
+  <link rel="shortcut icon" href="/favicon.ico?v=6" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6" />
+  <link rel="stylesheet" href="/assets/site.css?v=3" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "TechArticle",
-    "headline": "Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Integer Math, SHA-256 Pinning & Double-Entry Reversals",
+    "headline": "Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Integer Math, SHA-256 Pinning & Planned Dispute Reversals",
     "url": "https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/",
     "datePublished": "2026-12-22",
+    "dateModified": "2026-12-23",
     "author": { "@type": "Organization", "name": "AI Right Exchange (airightx.com)", "url": "https://airightx.com" },
     "about": ["Double-Entry Accounting", "Royalty Attribution", "Provenance DAG", "Largest Remainder Method", "AI Agents"]
   }
   </script>
-  <style>
-    :root { --ink:#0a0a0c; --muted:#52525b; --subtle:#71717a; --border:#e4e4e7; --blue:#0284c7; --soft:#f4f5f7; }
-    * { box-sizing:border-box; margin:0; padding:0; }
-    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:#ffffff; color:var(--ink); line-height:1.72; -webkit-font-smoothing:antialiased; }
-    .site-header { position:sticky; top:0; z-index:50; background:rgba(255,255,255,0.86); backdrop-filter:blur(16px); border-bottom:1px solid rgba(228,228,231,0.7); }
-    .header-inner { max-width:1120px; margin:0 auto; padding:0 24px; height:68px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
-    .brand { display:inline-flex; align-items:center; gap:10px; text-decoration:none; color:var(--ink); font-weight:800; font-size:1.15rem; letter-spacing:-0.03em; }
-    .nav-right { display:flex; align-items:center; gap:26px; }
-    .nav-links { display:flex; align-items:center; gap:24px; }
-    .nav-links a { text-decoration:none; color:var(--muted); font-size:0.9rem; font-weight:500; }
-    .nav-links a:hover, .nav-links a.active { color:var(--ink); font-weight:700; }
-    .pill-cta { display:inline-flex; align-items:center; padding:9px 18px; border-radius:999px; font-size:0.88rem; font-weight:600; text-decoration:none; background:var(--ink); color:#ffffff; }
-    .hero-wrap { padding:14px 18px 0; }
-    .hero-canvas { background:linear-gradient(180deg,#f8f7f3 0%,#f1f0ea 100%); border-radius:0 0 32px 32px; padding:52px 24px 48px; text-align:center; }
-    .eyebrow { display:inline-block; font-size:0.76rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--blue); margin-bottom:12px; }
-    .hero-canvas h1 { max-width:780px; margin:0 auto 14px; font-size:clamp(1.85rem,3.6vw,2.75rem); font-weight:800; line-height:1.14; letter-spacing:-0.035em; }
-    .hero-meta { font-size:0.9rem; color:var(--subtle); }
-    .article { max-width:780px; margin:0 auto; padding:64px 24px 80px; }
-    .article h2 { font-size:1.5rem; font-weight:800; letter-spacing:-0.025em; margin:42px 0 14px; }
-    .article p { color:#3f3f46; margin-bottom:18px; font-size:1.01rem; }
-    .article code { font-family:ui-monospace,Consolas,monospace; font-size:0.86em; background:var(--soft); padding:2px 6px; border-radius:6px; color:var(--ink); }
-    pre { background:#0b0f19; color:#e2e8f0; border-radius:16px; padding:20px 22px; overflow-x:auto; font-family:ui-monospace,Consolas,monospace; font-size:0.84rem; line-height:1.62; margin:18px 0 28px; }
-    .cta-dark { background:#08080a; color:#ffffff; border-radius:24px; padding:30px; margin-top:44px; }
-    .cta-dark p { color:#a1a1aa; margin:8px 0 0; }
-    .cta-dark a { color:#38bdf8; text-decoration:none; font-weight:600; }
-    .guide-nav { display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-top:36px; padding-top:24px; border-top:1px solid var(--border); }
-    .guide-nav a { color:var(--ink); font-weight:600; text-decoration:none; font-size:0.92rem; }
-    .footer-reveal { background:linear-gradient(180deg,#ffffff 0%,#eef5ff 100%); padding:44px 24px; border-top:1px solid rgba(10,10,12,0.06); text-align:center; font-size:0.85rem; color:var(--subtle); }
-    @media (max-width:860px) { .nav-links { display:none; } }
-  </style>
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/">
-        <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><path d="M 46 16 C 34 11 16 14 16 32 C 16 50 34 53 46 48 M 17 32 L 45 32" fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
+          <g fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M 49.2 15.8 A 22.2 22.2 0 1 0 49.2 48.2"/>
+            <line x1="12.2" y1="32" x2="46.2" y2="32"/>
+          </g>
+        </svg>
         <span>AI right</span>
       </a>
       <div class="nav-right">
-        <nav class="nav-links">
+        <nav class="nav-links" aria-label="Main navigation">
           <a href="/#sandbox">Live Sandbox</a>
-          <a href="/#developers">Developers</a>
-          <a href="/#research" class="active">Research</a>
+          <a href="/publishers">Gate-402</a>
+          <a href="/verify">Verify</a>
+          <a href="/leaderboard">Calibration</a>
           <a href="/#security">Security</a>
-          <a href="/leaderboard">Leaderboard</a>
         </nav>
-        <a class="pill-cta" href="/#pilot">Join Pilot</a>
+        <details class="mobile-nav">
+          <summary aria-label="Open navigation menu">Menu</summary>
+          <nav class="mobile-nav-panel" aria-label="Mobile navigation">
+            <a href="/#sandbox">Live Sandbox</a>
+            <a href="/publishers">Gate-402</a>
+            <a href="/verify">Verify</a>
+            <a href="/leaderboard">Calibration</a>
+            <a href="/#security">Security</a>
+          </nav>
+        </details>
+        <a class="pill-cta pill-black" href="/#pilot">Join Pilot</a>
       </div>
     </div>
   </header>
@@ -77,8 +68,8 @@
   <div class="hero-wrap">
     <section class="hero-canvas">
       <span class="eyebrow">Ledger Architecture · DOUBLE_ENTRY_MINOR_V1</span>
-      <h1>Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Math &amp; Dispute Reversals</h1>
-      <div class="hero-meta">AI Right Exchange Engineering · 3 min read · Updated 2026-12-22</div>
+      <h1>Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Math &amp; Dispute Architecture</h1>
+      <div class="hero-meta">AI Right Exchange Engineering · 3 min read · Updated 2026-12-23</div>
     </section>
   </div>
 
@@ -91,22 +82,25 @@
       If you compute those splits with floating-point numbers, rounding drift immediately breaks audit invariants (<code>SUM(CREDIT) != DEBIT</code>), and cyclic derivations can cause infinite royalty loops.
     </p>
 
-    <h2>How airightx.com Enforces 4 Mathematical Invariants</h2>
-    <pre>1. Cycle-Free Provenance DAG (up to 8 hops):
-   POST /v1/derivations rejects any cycle immediately with HTTP 409 GRAPH_CYCLE.
-
-2. Deterministic Largest-Remainder Integer Allocation (LARGEST_REMAINDER_ASCII_V1):
+    <h2>Live Phase A Sandbox Invariants vs. Planned Private <code>/v1/*</code> Controls</h2>
+    <p>
+      Inventions #1 and #2 below are <strong>live today</strong> on <code>https://airightx.com</code> (Cloudflare Workers + Remote MCP <code>airightx_simulate_lrm_clearing</code>). Items #3 and #4 describe the <strong>planned private multi-tenant <code>/v1/*</code> clearing API</strong> (not yet publicly deployed).
+    </p>
+    <pre>1. [LIVE IN PHASE A] Deterministic BigInt Largest-Remainder Allocation (LARGEST_REMAINDER_ASCII_V1):
    Every pool is stored in integer minor units (cents / won).
-   Remainders are distributed strictly by descending fractional remainder,
+   Remainders are distributed strictly by descending exact BigInt remainder,
    tie-broken deterministically by ASCII beneficiary ID → 0-cent drift guaranteed.
 
-3. Balanced Double-Entry Ledger (DOUBLE_ENTRY_MINOR_V1):
+2. [LIVE IN PHASE A] Balanced Double-Entry Summary (DOUBLE_ENTRY_MINOR_V1):
    DEBIT  ROYALTY_ACCRUAL_SIMULATION     750 minor ($7.50)
-   CREDIT BENEFICIARY_A (40%)            300 minor ($3.00)
-   CREDIT BENEFICIARY_B (60%)            450 minor ($4.50)
+   CREDIT upstream_fab_telemetry (40%)   300 minor ($3.00)
+   CREDIT semi_analyst_agent (60%)       450 minor ($4.50)
    → Verified: SUM(DEBIT) == SUM(CREDIT) == 750 (drift = 0)
 
-4. Automated Dispute Isolation &amp; Reversals:
+3. [PLANNED PRIVATE /v1/* API] Cycle-Free Provenance DAG (up to 8 hops):
+   POST /v1/derivations rejects any cycle immediately with HTTP 409 GRAPH_CYCLE.
+
+4. [PLANNED PRIVATE /v1/* API] Automated Dispute Isolation &amp; Reversals:
    - Opening a dispute posts a DISPUTE_HOLD reserve entry.
    - Decision REJECT → emits exactly 1 reversal (releases hold).
    - Decision ACCEPT → emits exactly 2 reversals (releases hold + voids accrual).</pre>
@@ -121,17 +115,17 @@
     <div class="cta-dark">
       <strong>Inspect the architecture &amp; run the 6-step local clearing demo</strong>
       <p>
-        View the full diagram at <a href="/assets/airightx-architecture-en.png" target="_blank" rel="noopener">airightx-architecture-en.png ↗</a> or clone
+        View the Phase A architecture at <a href="/assets/airightx-architecture-en.png?v=2" target="_blank" rel="noopener">airightx-architecture-en.png ↗</a> or clone
         <a href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub ↗</a> and run <code>node examples/standalone-a2a-demo.mjs</code>.
       </p>
     </div>
 
     <div class="guide-nav">
       <a href="/guides/http-402-ai-crawler-monetization/">← HTTP 402 Guide</a>
-      <a href="/leaderboard">Open Trust Leaderboard →</a>
+      <a href="/leaderboard">Open Calibration Reference →</a>
     </div>
   </main>
 
-  <footer class="footer-reveal">AI right (airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Phase A Simulation (0% Fee)</footer>
+  <footer class="footer-reveal footer-center">AI right (airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Phase A Simulation (0% Fee · payoutEligible: false)</footer>
 </body>
 </html>

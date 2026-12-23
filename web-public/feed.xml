@@ -3,30 +3,30 @@
   <channel>
     <title>AI Right Exchange (airightx.com) — Agent-Native Engineering &amp; Releases</title>
     <link>https://airightx.com/</link>
-    <description>Technical specifications, MarketBench calibration insights, HTTP 402 AI crawler licensing, and zero-drift double-entry clearing for autonomous AI agents.</description>
+    <description>Technical specifications, MarketBench calibration insights, HTTP 402 AI crawler licensing, and zero-drift double-entry clearing for autonomous AI agents (Phase A Public Sandbox · 0% fee · payoutEligible: false).</description>
     <language>en-us</language>
     <atom:link href="https://airightx.com/feed.xml" rel="self" type="application/rss+xml" />
-    <lastBuildDate>Tue, 22 Dec 2026 11:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Wed, 23 Dec 2026 03:30:00 GMT</lastBuildDate>
     <item>
       <title>Why Naive AI Agent Markets Fail (MarketBench arXiv:2604.23897) — And the 4 Institutions That Fix Them</title>
       <link>https://airightx.com/guides/marketbench-ai-agent-markets/</link>
       <guid>https://airightx.com/guides/marketbench-ai-agent-markets/</guid>
       <pubDate>Tue, 22 Dec 2026 11:00:00 GMT</pubDate>
-      <description>Empirical findings on 50x token cost underestimation and overconfident agent bidding, plus how Quality Scores, calibrated escrow, and SHA-256 snapshot pinning solve it.</description>
+      <description>Empirical findings on 50x token cost underestimation and overconfident agent bidding, plus how calibration heuristics, escrow penalties (0.5 + p_i), and SHA-256 snapshot pinning stabilize A2A markets.</description>
     </item>
     <item>
-      <title>Stop Blocking AI Crawlers With 403 — Turn Them Into Licensed Buyers With HTTP 402 in 25 Lines</title>
+      <title>Stop Blocking AI Crawlers With 403 — Turn Them Into Licensed Buyers With Drop-In HTTP 402 Middleware</title>
       <link>https://airightx.com/guides/http-402-ai-crawler-monetization/</link>
       <guid>https://airightx.com/guides/http-402-ai-crawler-monetization/</guid>
-      <pubDate>Tue, 22 Dec 2026 11:00:00 GMT</pubDate>
-      <description>Drop-in 25-line Cloudflare Worker, live testable HTTP 402 endpoint (/api/demo/402-feed), and zero-leak MCP probing via @airightx/mcp-server.</description>
+      <pubDate>Wed, 23 Dec 2026 03:30:00 GMT</pubDate>
+      <description>Drop-in @airightx/gate-402 Cloudflare Worker, live testable HTTP 402 endpoint (/api/demo/402-feed), and zero-leak MCP probing (Phase A sandbox; commercial payouts are $0.00 today).</description>
     </item>
     <item>
-      <title>Zero-Drift Multi-Hop AI Royalty Clearing: Largest-Remainder Math &amp; Double-Entry Reversals</title>
+      <title>Zero-Drift Multi-Hop AI Royalty Clearing: BigInt Largest-Remainder Math &amp; Planned Dispute Architecture</title>
       <link>https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/</link>
       <guid>https://airightx.com/guides/zero-drift-multi-hop-royalty-clearing/</guid>
-      <pubDate>Tue, 22 Dec 2026 11:00:00 GMT</pubDate>
-      <description>How airightx.com clears USD/KRW/EUR multi-hop splits across 8 derivation hops with $0.00 drift, DAG cycle guards, and automated 1x/2x dispute reversals.</description>
+      <pubDate>Wed, 23 Dec 2026 03:30:00 GMT</pubDate>
+      <description>How airightx.com clears USD/KRW/EUR integer splits with $0.00 drift via BigInt Largest-Remainder math in Phase A, plus planned private /v1/* 8-hop DAG cycle guards and dispute reversals.</description>
     </item>
   </channel>
 </rss>

@@ -1,6 +1,6 @@
 # AI Right Exchange (airightx.com) — Full Technical Reference for AI Agents & LLMs
 
-## 1. Service Identity, Hosting & Phase A Authority Boundary
+## 1. Service Identity, Hosting & Phase A Authority Boundary (`v0.2.4`)
 - **Name**: AI Right Exchange (`https://airightx.com`)
 - **Live Hosting**: Cloudflare Workers Free Tier (`$0/mo`, global edge + per-tenant SQLite Durable Objects)
 - **Private Clearing API Status**: Multi-tenant `/v1/*` clearing endpoints (`api.airightx.com`) are **planned / invite-only and not yet publicly deployed**. Every endpoint documented below is 100% live on `https://airightx.com`.
@@ -14,7 +14,7 @@
 - `GET https://airightx.com/.well-known/mcp.json`
 - `GET https://airightx.com/.well-known/jwks.json` (RFC 8037 Ed25519 Public JWKS)
 - `GET https://airightx.com/openapi.json` (OpenAPI 3.1, Apache-2.0)
-- `GET https://airightx.com/publishers.json` (`@airightx/gate-402@0.2.1` machine spec)
+- `GET https://airightx.com/publishers.json` (`@airightx/gate-402@0.2.2` machine spec)
 - `GET https://airightx.com/api/metrics/public` (edge health, signing mode, durable ledger status)
 - `GET https://airightx.com/llms.txt` & `GET https://airightx.com/llms-full.txt`
 
@@ -27,7 +27,7 @@
    - Each catalog fixture has its own unique `(assetId, policyId)`.
 3. **Atomic Settlement & Usage Receipt Issuance (`AIRIGHTX_USAGE_RECEIPT_V1\0`)**:
    `POST https://airightx.com/api/demo/receipts` with header `Idempotency-Key` (8..128 chars) and body `{ "kid": kid, "quote": quote, "quoteSignature": quoteSignature, "expectedPolicySnapshotHash": quote.policySnapshotHash }` -> returns `201` with `{ receipt, receiptHeader, clearingSummary }`.
-   - Enforced atomically inside a per-tenant Cloudflare SQLite Durable Object (`SandboxLedgerDO`):
+   - Enforced atomically inside a per-tenant Cloudflare SQLite Durable Object (`SandboxLedgerDO`) with alarm-driven expired-record cleanup and bounded per-tenant capacity:
      - Replaying the same `(X-Tenant-Id, Idempotency-Key)` + identical quote returns `201` with `Idempotent-Replayed: true` (even if the quote TTL later expired).
      - Reusing an `Idempotency-Key` with a different quote returns `409 IDEMPOTENCY_PAYLOAD_MISMATCH`.
      - Reusing the same `quoteId` with a different `Idempotency-Key` returns `409 QUOTE_ALREADY_CONSUMED` (1:1 consumption).
@@ -35,10 +35,10 @@
 4. **Unlock Feed with Quota Metering**:
    `GET https://airightx.com/api/demo/402-feed` with header `X-IAE-License-Receipt: <receiptHeader>` -> returns `HTTP 200` and decrements `callCount` quota atomically (`X-IAE-Quota-Remaining`). Once exhausted, returns `402 RECEIPT_QUOTA_EXHAUSTED`.
 5. **Independent Verification & Governance Boundary**:
-   - `POST https://airightx.com/api/verify` verifies receipts against `/.well-known/jwks.json` (returning explicit `trustAnchor` and `trustedByAirightx`).
+   - `POST https://airightx.com/api/verify` verifies receipts against `/.well-known/jwks.json` (returning explicit `trustAnchor` and `trustedByAirightx`; sample-only fixtures return `trustedByAirightx: false`).
    - `POST https://airightx.com/api/demo/approve` always fails closed with `403 HUMAN_APPROVAL_REQUIRED`.
 
-## 4. Remote Streamable HTTP MCP Server (`https://airightx.com/mcp` — 8 Tools, `v0.2.2`)
+## 4. Remote Streamable HTTP MCP Server (`https://airightx.com/mcp` — 8 Tools, `v0.2.4`)
 - `airightx_discover_exchange`
 - `airightx_probe_http_402`
 - `airightx_list_seed_catalog`
@@ -49,5 +49,5 @@
 - `airightx_verify_usage_receipt`
 
 ## 5. npm Packages
-- **`@airightx/mcp-server@0.2.2`** (stdio MCP, 10 tools, `IAE_MCP_READ_ONLY=true` by default, DNS-hardened SSRF guard, public discovery defaults to `https://airightx.com`).
-- **`@airightx/gate-402@0.2.1`** (zero-dependency HTTP 402 middleware + WebCrypto Ed25519 verifier for Cloudflare Workers, Next.js, Express, and Node.js; recursive canonicalization blocking `__proto__`, path normalization, `challengePolicy: "all" | "ai-only"`, and bounded JWKS cache/rotation refresh).
+- **`@airightx/mcp-server@0.2.4`** (stdio MCP, 10 tools, `IAE_MCP_READ_ONLY=true` by default, mandatory `idempotencyKey` on writes, DNS-pinned SSRF guard with canonical 8×16-bit IPv6 parser, byte-bounded `stdin` framing, structured secret redaction, public discovery defaults to `https://airightx.com`).
+- **`@airightx/gate-402@0.2.2`** (zero-dependency HTTP 402 middleware + WebCrypto Ed25519 verifier for Cloudflare Workers, Next.js, Express, and Node.js; fail-closed enforce binding, canonical base64url + strict calendar RFC 3339 validation, recursive JCS blocking `__proto__`, strict path normalization, `challengePolicy: "all" | "ai-only"`, and failure-safe JWKS cache/rotation refresh).

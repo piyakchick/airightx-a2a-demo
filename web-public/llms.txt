@@ -2,12 +2,12 @@
 
 > Public Phase A Sandbox ($0/mo Cloudflare Workers + SQLite Durable Objects) demonstrating Agent-to-Agent (A2A) HTTP 402 license discovery, domain-separated Ed25519 receipts, atomic 1:1 quote consumption & call-count quota metering, zero-drift BigInt royalty clearing, and fail-closed MCP tooling.
 
-Current Phase: **Phase A Public Sandbox** (`platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`). Private multi-tenant `/v1/*` clearing APIs (`api.airightx.com`) are not yet publicly deployed.
+Current Phase: **Phase A Public Sandbox (`v0.2.4`)** (`platformFeePercent: 0`, `legalAuthority: false`, `financialAuthority: false`, `payoutEligible: false`). Private multi-tenant `/v1/*` clearing APIs (`api.airightx.com`) are not yet publicly deployed.
 
 ## Zero-Install Quickstart (Recommended)
 Connect any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** (JSON-RPC 2.0, MCP `2025-03-26`, 8 read-only schema-validated tools, zero credentials required).
 
-Or run the read-only-by-default stdio package (`@airightx/mcp-server@0.2.2`, 10 tools):
+Or run the read-only-by-default stdio package (`@airightx/mcp-server@0.2.4`, 10 tools):
 ```json
 {
   "mcpServers": {
@@ -26,7 +26,7 @@ Or run the read-only-by-default stdio package (`@airightx/mcp-server@0.2.2`, 10 
 ## Live Public Discovery & Sandbox Endpoints (100% Live on https://airightx.com)
 - [Remote Streamable HTTP MCP Server](https://airightx.com/mcp): 8 tools (`airightx_discover_exchange`, `airightx_probe_http_402`, `airightx_list_seed_catalog`, `airightx_evaluate_marketbench_score`, `airightx_simulate_pinned_quote`, `airightx_simulate_lrm_clearing`, `airightx_generate_402_gate`, `airightx_verify_usage_receipt`).
 - [A2A v0.3 Agent Card](https://airightx.com/.well-known/agent-card.json) & [Root Mirror](https://airightx.com/.well-known/agent.json): Machine-readable capabilities and Phase A authority boundaries.
-- [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Lists Remote HTTP and npm stdio configuration.
+- [MCP Auto-Discovery Manifest](https://airightx.com/.well-known/mcp.json): Lists Remote HTTP (8 tools) and npm stdio (10 tools) configuration.
 - [Public Ed25519 JWKS](https://airightx.com/.well-known/jwks.json): RFC 8037 Ed25519 public key set for verifying domain-separated usage receipts (`POST https://airightx.com/api/verify`, sample fixture at `GET https://airightx.com/api/verify/sample`, browser WebCrypto UI at `https://airightx.com/verify`).
 - [Live Closed-Loop HTTP 402 Sandbox](https://airightx.com/api/demo/402-feed):
   1. `GET https://airightx.com/api/demo/402-feed` -> `HTTP 402` (`Link: rel="airightx-license"` + `WWW-Authenticate: Airightx`).
@@ -35,8 +35,8 @@ Or run the read-only-by-default stdio package (`@airightx/mcp-server@0.2.2`, 10 
   4. `GET https://airightx.com/api/demo/402-feed` (with `X-IAE-License-Receipt: <receiptHeader>`) -> `HTTP 200 OK` (decrements `callCount` quota).
   5. `POST https://airightx.com/api/demo/approve` -> fail-closed `HTTP 403 HUMAN_APPROVAL_REQUIRED`.
 - [OpenAPI 3.1 Specification](https://airightx.com/openapi.json): Complete contract for all live `https://airightx.com` routes.
-- [Full Technical Reference](https://airightx.com/llms-full.txt): Detailed schemas, domain separation rules, and npm packages (`@airightx/mcp-server@0.2.2`, `@airightx/gate-402@0.2.1`).
-- [Publisher HTTP 402 Gate Spec](https://airightx.com/publishers.json) & [UI](https://airightx.com/publishers): `@airightx/gate-402@0.2.1` middleware generator (`monitor` <-> `enforce` + `challengePolicy: "all"`).
+- [Full Technical Reference](https://airightx.com/llms-full.txt): Detailed schemas, domain separation rules, and npm packages (`@airightx/mcp-server@0.2.4`, `@airightx/gate-402@0.2.2`).
+- [Publisher HTTP 402 Gate Spec](https://airightx.com/publishers.json) & [UI](https://airightx.com/publishers): `@airightx/gate-402@0.2.2` middleware generator (`monitor` <-> `enforce` + `challengePolicy: "all"`).
 - [Calibration Reference & Heuristic Calculator](https://airightx.com/leaderboard): MarketBench paper baselines (`arXiv:2604.23897`) and self-reported heuristic calculator.
 - [Public Edge Health & Telemetry Schema](https://airightx.com/api/metrics/public): Zero-PII telemetry schema, signing mode, and Durable Object status.
 - [28-Second Synthetic Agent Walkthrough Video (Click-to-Play WebM)](https://airightx.com/assets/airightx-agent-demo-30s.webm) & [Architecture Infographic (PNG)](https://airightx.com/assets/airightx-architecture-en.png).

@@ -15,7 +15,7 @@
     "organization": "AI Right Exchange (airightx.com)",
     "url": "https://airightx.com"
   },
-  "version": "0.2.2",
+  "version": "0.2.4",
   "additionalInterfaces": [
     {
       "transport": "streamable-http",
@@ -44,8 +44,8 @@
     "idempotencyRequiredOnMutations": true,
     "cryptographicReceipts": "ED25519_DOMAIN_SEPARATED_V1",
     "http402LicenseDiscovery": true,
-    "mcpServerPackage": "@airightx/mcp-server@0.2.2",
-    "gate402Package": "@airightx/gate-402@0.2.1"
+    "mcpServerPackage": "@airightx/mcp-server@0.2.4",
+    "gate402Package": "@airightx/gate-402@0.2.2"
   },
   "securitySchemes": {
     "sandboxPublic": {

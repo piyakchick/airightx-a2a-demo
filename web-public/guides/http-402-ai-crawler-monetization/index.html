@@ -3,73 +3,64 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HTTP 402 AI Crawler Monetization in 25 Lines — AI right</title>
-  <meta name="description" content="Stop blocking AI bots with 403. Drop a 25-line Cloudflare Worker in front of your site or API to emit standard HTTP 402 Payment Required headers routed to airightx.com." />
+  <title>HTTP 402 AI Crawler Licensing With @airightx/gate-402 — AI right</title>
+  <meta name="description" content="Stop blocking AI bots with 403. Drop @airightx/gate-402 middleware in front of your site or API to monitor bot traffic and emit standard HTTP 402 Payment Required headers." />
   <meta property="og:type" content="article" />
   <meta property="og:title" content="Stop Blocking AI Crawlers With 403 — Turn Them Into Licensed Buyers With HTTP 402" />
-  <meta property="og:description" content="Copy-paste 25-line Cloudflare Worker + live testable HTTP 402 endpoint + MCP auto-probe guide." />
+  <meta property="og:description" content="Drop-in @airightx/gate-402 Cloudflare Worker + live testable HTTP 402 endpoint + DNS-pinned MCP auto-probe guide." />
   <meta property="og:image" content="https://airightx.com/assets/airightx-og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#ffffff" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=6" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=6" />
+  <link rel="shortcut icon" href="/favicon.ico?v=6" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6" />
+  <link rel="stylesheet" href="/assets/site.css?v=3" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "TechArticle",
-    "headline": "Stop Blocking AI Crawlers With 403 — Turn Them Into Licensed Buyers With HTTP 402 in 25 Lines",
+    "headline": "Stop Blocking AI Crawlers With 403 — Turn Them Into Licensed Buyers With HTTP 402",
     "url": "https://airightx.com/guides/http-402-ai-crawler-monetization/",
     "datePublished": "2026-12-22",
+    "dateModified": "2026-12-23",
     "author": { "@type": "Organization", "name": "AI Right Exchange (airightx.com)", "url": "https://airightx.com" },
     "about": ["HTTP 402", "AI Crawlers", "Cloudflare Workers", "MCP", "Content Licensing"]
   }
   </script>
-  <style>
-    :root { --ink:#0a0a0c; --muted:#52525b; --subtle:#71717a; --border:#e4e4e7; --blue:#0284c7; --soft:#f4f5f7; }
-    * { box-sizing:border-box; margin:0; padding:0; }
-    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:#ffffff; color:var(--ink); line-height:1.72; -webkit-font-smoothing:antialiased; }
-    .site-header { position:sticky; top:0; z-index:50; background:rgba(255,255,255,0.86); backdrop-filter:blur(16px); border-bottom:1px solid rgba(228,228,231,0.7); }
-    .header-inner { max-width:1120px; margin:0 auto; padding:0 24px; height:68px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
-    .brand { display:inline-flex; align-items:center; gap:10px; text-decoration:none; color:var(--ink); font-weight:800; font-size:1.15rem; letter-spacing:-0.03em; }
-    .nav-right { display:flex; align-items:center; gap:26px; }
-    .nav-links { display:flex; align-items:center; gap:24px; }
-    .nav-links a { text-decoration:none; color:var(--muted); font-size:0.9rem; font-weight:500; }
-    .nav-links a:hover, .nav-links a.active { color:var(--ink); font-weight:700; }
-    .pill-cta { display:inline-flex; align-items:center; padding:9px 18px; border-radius:999px; font-size:0.88rem; font-weight:600; text-decoration:none; background:var(--ink); color:#ffffff; }
-    .hero-wrap { padding:14px 18px 0; }
-    .hero-canvas { background:linear-gradient(180deg,#f8f7f3 0%,#f1f0ea 100%); border-radius:0 0 32px 32px; padding:52px 24px 48px; text-align:center; }
-    .eyebrow { display:inline-block; font-size:0.76rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--blue); margin-bottom:12px; }
-    .hero-canvas h1 { max-width:780px; margin:0 auto 14px; font-size:clamp(1.85rem,3.6vw,2.75rem); font-weight:800; line-height:1.14; letter-spacing:-0.035em; }
-    .hero-meta { font-size:0.9rem; color:var(--subtle); }
-    .article { max-width:780px; margin:0 auto; padding:64px 24px 80px; }
-    .article h2 { font-size:1.5rem; font-weight:800; letter-spacing:-0.025em; margin:42px 0 14px; }
-    .article p { color:#3f3f46; margin-bottom:18px; font-size:1.01rem; }
-    .article code { font-family:ui-monospace,Consolas,monospace; font-size:0.86em; background:var(--soft); padding:2px 6px; border-radius:6px; color:var(--ink); }
-    pre { background:#0b0f19; color:#e2e8f0; border-radius:16px; padding:20px 22px; overflow-x:auto; font-family:ui-monospace,Consolas,monospace; font-size:0.84rem; line-height:1.62; margin:18px 0 28px; }
-    .cta-dark { background:#08080a; color:#ffffff; border-radius:24px; padding:30px; margin-top:44px; }
-    .cta-dark p { color:#a1a1aa; margin:8px 0 0; }
-    .cta-dark a { color:#38bdf8; text-decoration:none; font-weight:600; }
-    .guide-nav { display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-top:36px; padding-top:24px; border-top:1px solid var(--border); }
-    .guide-nav a { color:var(--ink); font-weight:600; text-decoration:none; font-size:0.92rem; }
-    .footer-reveal { background:linear-gradient(180deg,#ffffff 0%,#eef5ff 100%); padding:44px 24px; border-top:1px solid rgba(10,10,12,0.06); text-align:center; font-size:0.85rem; color:var(--subtle); }
-    @media (max-width:860px) { .nav-links { display:none; } }
-  </style>
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/">
-        <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><path d="M 46 16 C 34 11 16 14 16 32 C 16 50 34 53 46 48 M 17 32 L 45 32" fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
+          <g fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M 49.2 15.8 A 22.2 22.2 0 1 0 49.2 48.2"/>
+            <line x1="12.2" y1="32" x2="46.2" y2="32"/>
+          </g>
+        </svg>
         <span>AI right</span>
       </a>
       <div class="nav-right">
-        <nav class="nav-links">
+        <nav class="nav-links" aria-label="Main navigation">
           <a href="/#sandbox">Live Sandbox</a>
-          <a href="/#developers">Developers</a>
-          <a href="/#research" class="active">Research</a>
+          <a href="/publishers">Gate-402</a>
+          <a href="/verify">Verify</a>
+          <a href="/leaderboard">Calibration</a>
           <a href="/#security">Security</a>
-          <a href="/leaderboard">Leaderboard</a>
         </nav>
-        <a class="pill-cta" href="/#pilot">Join Pilot</a>
+        <details class="mobile-nav">
+          <summary aria-label="Open navigation menu">Menu</summary>
+          <nav class="mobile-nav-panel" aria-label="Mobile navigation">
+            <a href="/#sandbox">Live Sandbox</a>
+            <a href="/publishers">Gate-402</a>
+            <a href="/verify">Verify</a>
+            <a href="/leaderboard">Calibration</a>
+            <a href="/#security">Security</a>
+          </nav>
+        </details>
+        <a class="pill-cta pill-black" href="/#pilot">Join Pilot</a>
       </div>
     </div>
   </header>
@@ -77,15 +68,18 @@
   <div class="hero-wrap">
     <section class="hero-canvas">
       <span class="eyebrow">Reverse-Pull Protocol · HTTP 402 Payment Required</span>
-      <h1>Stop Blocking AI Crawlers With 403 — Turn Them Into Licensed Buyers in 25 Lines</h1>
-      <div class="hero-meta">AI Right Exchange Engineering · 3 min read · Updated 2026-12-22</div>
+      <h1>Stop Blocking AI Crawlers With 403 — Turn Them Into Licensed Buyers With HTTP 402</h1>
+      <div class="hero-meta">AI Right Exchange Engineering · 3 min read · Updated 2026-12-23</div>
     </section>
   </div>
 
   <main class="article">
     <p>
-      Blocking AI bots with <code>HTTP 403 Forbidden</code> stops unauthorized scraping, but yields <strong>$0 revenue</strong> and breaks legitimate enterprise agents willing to pay for verified data.
-      Returning <strong><code>HTTP 402 Payment Required</code></strong> with machine-readable <code>Link</code> headers lets humans browse normally while routing autonomous AI agents straight to deterministic licensing on <code>airightx.com</code>.
+      Blocking AI bots with <code>HTTP 403 Forbidden</code> stops unauthorized scraping, but yields <strong>$0 revenue</strong> and breaks legitimate enterprise agents willing to license verified data.
+      Returning <strong><code>HTTP 402 Payment Required</code></strong> with machine-readable <code>Link</code> headers lets humans browse normally while routing autonomous AI agents to deterministic licensing workflows on <code>airightx.com</code>.
+    </p>
+    <p>
+      <em>Phase A Sandbox Notice: Live commercial billing and publisher payouts are NOT active today (<code>platformFeePercent: 0</code>, <code>financialAuthority: false</code>, <code>payoutEligible: false</code>, actual Phase A payout = <code>$0.00</code>). This guide demonstrates the live open-source protocol sandbox.</em>
     </p>
 
     <h2>1. Test Our Live Public HTTP 402 Sandbox Right Now</h2>
@@ -99,7 +93,7 @@
 # x-iae-asset-id: 11111111-1111-4111-8111-111111111111
 # x-iae-policy-id: 22222222-2222-4222-8222-222222222222</pre>
 
-    <h2>2. Drop-In Fail-Closed Cloudflare Worker Using <code>@airightx/gate-402</code></h2>
+    <h2>2. Drop-In Fail-Closed Cloudflare Worker Using <code>@airightx/gate-402@0.2.2</code></h2>
     <p>Never accept unverified presence of a receipt header — always verify domain-separated Ed25519 signatures, TTL expiry, and <code>expectedAudience</code> via <code>@airightx/gate-402</code>:</p>
     <pre>import { createCloudflareWorkerGate } from "@airightx/gate-402";
 
@@ -119,15 +113,18 @@ export default {
   }
 };</pre>
 
-    <h2>3. How External AI Agents Auto-Negotiate via MCP (Zero Auth Leakage)</h2>
+    <h2>3. How External AI Agents Probe &amp; Settle (Zero Auth Leakage)</h2>
     <p>
-      When an agent running <code>@airightx/mcp-server</code> calls <code>iae_probe_http_402_license(targetUrl)</code>, the adapter probes the external URL <strong>without sending any bearer tokens</strong>, blocks arbitrary redirects and SSRF private IPs (<code>169.254.169.254</code>), extracts the <code>policyId</code>, pins its SHA-256 <code>snapshotHash</code>, and obtains a deterministic quote + Ed25519 receipt.
+      First, an agent running local stdio <code>@airightx/mcp-server</code> calls <code>iae_probe_http_402_license(targetUrl)</code> (or calls remote <code>airightx_probe_http_402</code> on <code>https://airightx.com/mcp</code>). Probing is strictly read-only: it sends <strong>zero bearer tokens</strong>, blocks redirects and private/metadata IPs, and returns fenced license metadata inside <code>untrustedAssetData</code>.
+    </p>
+    <p>
+      Next, in separate explicit steps, the agent requests a signed quote from <code>POST /api/demo/quotes</code>, pins the returned <code>policySnapshotHash</code>, settles with an <code>Idempotency-Key</code> at <code>POST /api/demo/receipts</code>, and retries the protected feed with <code>X-IAE-License-Receipt</code>.
     </p>
 
     <div class="cta-dark">
       <strong>Try the live simulator or grab the Worker source</strong>
       <p>
-        Run the 6-step browser simulator at <a href="/#sandbox">airightx.com/#sandbox</a> or clone
+        Run the 6-step browser simulator at <a href="/#sandbox">airightx.com/#sandbox</a>, generate middleware at <a href="/publishers">airightx.com/publishers</a>, or inspect
         <a href="https://github.com/seoyeongjang/airightx-a2a-demo/blob/main/examples/cloudflare-worker-402-gate.js" target="_blank" rel="noopener">cloudflare-worker-402-gate.js ↗</a>.
       </p>
     </div>
@@ -138,6 +135,6 @@ export default {
     </div>
   </main>
 
-  <footer class="footer-reveal">AI right (airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Phase A Simulation (0% Fee)</footer>
+  <footer class="footer-reveal footer-center">AI right (airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Phase A Simulation (0% Fee · payoutEligible: false)</footer>
 </body>
 </html>

@@ -14,19 +14,27 @@ import {
   AIRIGHTX_PHASE_A_GOLDEN_RECEIPT,
   AIRIGHTX_PHASE_A_SAMPLE_JWKS,
   GATE_402_VERSION,
+  PHASE_A_BOUNDARY,
   QUOTE_SIGNING_DOMAIN,
   RECEIPT_SIGNING_DOMAIN,
+  UUID_RE,
   buildHttp402Spec,
+  bytesToBase64Url,
   canonicalizeReceiptPayload,
+  classifyAiAgent,
   encodeDomainSeparatedBytes,
   encodeReceiptHeader,
   estimateMissedAgentRevenue,
   generateGateSnippet,
+  readBoundedText,
+  sha256HexBytes,
   verifyAirightxQuoteSignature,
   verifyAirightxReceiptSignature
 } from "../packages/gate-402/index.mjs";
 
-export const WORKER_VERSION = "0.2.2";
+export { PHASE_A_BOUNDARY };
+export const WORKER_VERSION = "0.2.4";
+export const STDIO_MCP_SERVER_VERSION = "0.2.4";
 export const DEMO_ASSET_ID = "11111111-1111-4111-8111-111111111111";
 export const DEMO_POLICY_ID = "22222222-2222-4222-8222-222222222222";
 export const DEMO_AUDIENCE = "airightx.com";
@@ -34,21 +42,14 @@ export const DEMO_AUDIENCE = "airightx.com";
 const MAX_API_BODY_BYTES = 32_768;
 const MAX_MCP_BODY_BYTES = 65_536;
 const MAX_LOCAL_TENANTS = 256;
-const MAX_LOCAL_RECORDS_PER_TENANT = 500;
+const MAX_ACTIVE_RECORDS_PER_TENANT = 500;
+const PRUNE_THROTTLE_MS = 30_000;
 const TENANT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/u;
 const AGENT_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/u;
 const TERRITORY_RE = /^[A-Z]{2,8}$/u;
 const BENEFICIARY_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/u;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const BADGE_LABEL_RE = /^[A-Za-z0-9 ._:/-]{1,24}$/u;
-
-export const PHASE_A_BOUNDARY = Object.freeze({
-  environment: "phase-a-public-sandbox",
-  platformFeePercent: 0,
-  legalAuthority: false,
-  financialAuthority: false,
-  payoutEligible: false
-});
+const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/iu;
 
 export const SEED_CATALOG = Object.freeze([
   Object.freeze({
@@ -150,7 +151,9 @@ const SECURITY_HEADERS = Object.freeze({
   "strict-transport-security": "max-age=31536000; includeSubDomains",
   "content-security-policy": "default-src 'none'",
   "x-frame-options": "DENY",
-  "x-content-type-options": "nosniff"
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "geolocation=(), microphone=(), camera=()"
 });
 
 const MCP_CORS_HEADERS = Object.freeze({
@@ -158,9 +161,9 @@ const MCP_CORS_HEADERS = Object.freeze({
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "access-control-allow-headers":
-    "Content-Type, Accept, MCP-Protocol-Version, Authorization, Idempotency-Key, X-IAE-License-Receipt, X-Tenant-Id, X-Actor-Type, X-Agent-Id",
+    "Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id, Authorization, Idempotency-Key, X-IAE-License-Receipt, X-Tenant-Id, X-Actor-Type, X-Agent-Id",
   "access-control-expose-headers":
-    "MCP-Protocol-Version, Link, WWW-Authenticate, Idempotent-Replayed, X-IAE-Exchange, X-IAE-Asset-Id, X-IAE-Policy-Id, X-IAE-Receipt-Verified, X-IAE-Verified-Kid, X-IAE-Verified-Quote-Id, X-IAE-Receipt-Error, X-IAE-Quota-Remaining"
+    "MCP-Protocol-Version, Mcp-Session-Id, Link, WWW-Authenticate, Idempotent-Replayed, X-IAE-Exchange, X-IAE-Asset-Id, X-IAE-Policy-Id, X-IAE-Receipt-Verified, X-IAE-Verified-Kid, X-IAE-Verified-Quote-Id, X-IAE-Receipt-Error, X-IAE-Quota-Remaining"
 });
 
 let isolateSignerPromise = null;
@@ -169,10 +172,14 @@ const cachedSecretSigners = new Map();
 /**
  * Pure SQLite Repository used by Cloudflare SQLite Durable Objects (SandboxLedgerDO)
  * and verified directly in Node.js unit tests (via node:sqlite DatabaseSync).
+ *
+ * Hardened against O(N^2) rows_read exhaustion, orphan DO growth, tenant leakage,
+ * fail-open NaN nowMs, partial writes, and concurrent quota overrun races.
  */
 export class SandboxLedgerRepository {
   constructor(sql) {
     this.sql = sql;
+    this._lastPrunedAtMs = 0;
   }
 
   initSchema() {
@@ -199,10 +206,16 @@ export class SandboxLedgerRepository {
         receipt_id TEXT PRIMARY KEY,
         tenant_id TEXT NOT NULL,
         quote_id TEXT NOT NULL,
-        max_calls INTEGER NOT NULL,
-        used_calls INTEGER NOT NULL,
+        max_calls INTEGER NOT NULL CHECK (max_calls >= 1),
+        used_calls INTEGER NOT NULL CHECK (used_calls >= 0 AND used_calls <= max_calls),
         expires_at_ms INTEGER NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_records(expires_at_ms);
+      CREATE INDEX IF NOT EXISTS idx_idempotency_tenant_store ON idempotency_records(tenant_id, store_key);
+      CREATE INDEX IF NOT EXISTS idx_consumed_quotes_expires ON consumed_quotes(expires_at_ms);
+      CREATE INDEX IF NOT EXISTS idx_consumed_quotes_tenant_quote ON consumed_quotes(tenant_id, quote_id);
+      CREATE INDEX IF NOT EXISTS idx_receipt_quotas_expires ON receipt_quotas(expires_at_ms);
+      CREATE INDEX IF NOT EXISTS idx_receipt_quotas_tenant_receipt ON receipt_quotas(tenant_id, receipt_id);
     `);
   }
 
@@ -212,11 +225,39 @@ export class SandboxLedgerRepository {
     return rows.length > 0 ? rows[0] : null;
   }
 
-  pruneExpired(nowMs) {
+  pruneExpiredBatch(nowMs, limit = 100, force = false) {
+    if (typeof nowMs !== "number" || !Number.isFinite(nowMs)) return;
+    if (!force && nowMs - this._lastPrunedAtMs < PRUNE_THROTTLE_MS) return;
+    this._lastPrunedAtMs = nowMs;
     const cutoff = nowMs - 60_000;
-    this.sql.exec("DELETE FROM idempotency_records WHERE expires_at_ms < ?", cutoff);
-    this.sql.exec("DELETE FROM consumed_quotes WHERE expires_at_ms < ?", cutoff);
-    this.sql.exec("DELETE FROM receipt_quotas WHERE expires_at_ms < ?", cutoff);
+    const safeLimit = Math.max(1, Math.min(1000, Math.floor(limit)));
+    this.sql.exec(
+      "DELETE FROM idempotency_records WHERE rowid IN (SELECT rowid FROM idempotency_records WHERE expires_at_ms < ? LIMIT ?)",
+      cutoff,
+      safeLimit
+    );
+    this.sql.exec(
+      "DELETE FROM consumed_quotes WHERE rowid IN (SELECT rowid FROM consumed_quotes WHERE expires_at_ms < ? LIMIT ?)",
+      cutoff,
+      safeLimit
+    );
+    this.sql.exec(
+      "DELETE FROM receipt_quotas WHERE rowid IN (SELECT rowid FROM receipt_quotas WHERE expires_at_ms < ? LIMIT ?)",
+      cutoff,
+      safeLimit
+    );
+  }
+
+  pruneExpired(nowMs) {
+    this.pruneExpiredBatch(nowMs, 250, true);
+  }
+
+  getNextExpiryMs() {
+    const r1 = this._queryOne("SELECT MIN(expires_at_ms) AS m FROM idempotency_records");
+    const r2 = this._queryOne("SELECT MIN(expires_at_ms) AS m FROM consumed_quotes");
+    const r3 = this._queryOne("SELECT MIN(expires_at_ms) AS m FROM receipt_quotas");
+    const vals = [r1?.m, r2?.m, r3?.m].filter((v) => typeof v === "number" && Number.isFinite(v));
+    return vals.length > 0 ? Math.min(...vals) : null;
   }
 
   commitOrReplaySettlement({
@@ -226,17 +267,26 @@ export class SandboxLedgerRepository {
     idempotencyKey,
     bindingHash,
     quoteExpired,
+    policySnapshotMismatch = false,
+    unknownAssetOrPolicy = false,
+    quoteExpiresAtMs = null,
     candidateReceiptId,
     candidateMaxCalls,
     candidateExpiresAtMs,
     candidateResponseJson,
     nowMs
   }) {
-    this.pruneExpired(nowMs);
+    if (typeof tenantId !== "string" || !tenantId.trim() || typeof nowMs !== "number" || !Number.isFinite(nowMs)) {
+      return { status: "INVALID_LEDGER_INPUT" };
+    }
 
-    // 1. Check idempotency BEFORE quote expiry so committed receipts remain recoverable on retry!
+    // Throttled indexed batch prune (O(log N), never full-table O(N^2) scans)
+    this.pruneExpiredBatch(nowMs, 100, false);
+
+    // 1. Check idempotency BEFORE quote expiry or live catalog changes so committed receipts remain recoverable!
     const existing = this._queryOne(
-      "SELECT binding_hash, response_json FROM idempotency_records WHERE store_key = ?",
+      "SELECT binding_hash, response_json FROM idempotency_records WHERE tenant_id = ? AND store_key = ?",
+      tenantId,
       storeKey
     );
     if (existing) {
@@ -246,21 +296,61 @@ export class SandboxLedgerRepository {
       return { status: "REPLAY", responseJson: existing.response_json };
     }
 
-    // 2. New idempotency key: reject expired quotes now
+    // 2. New idempotency key: enforce live asset/policy match and quote TTL
+    if (unknownAssetOrPolicy) {
+      return { status: "UNKNOWN_ASSET_OR_POLICY" };
+    }
+    if (policySnapshotMismatch) {
+      return { status: "POLICY_SNAPSHOT_MISMATCH" };
+    }
     if (quoteExpired) {
       return { status: "QUOTE_EXPIRED" };
     }
 
-    // 3. Enforce strict 1:1 quote consumption (1 signed quote -> max 1 settlement/receipt)
+    if (
+      typeof candidateMaxCalls !== "number" ||
+      !Number.isSafeInteger(candidateMaxCalls) ||
+      candidateMaxCalls < 1 ||
+      typeof candidateExpiresAtMs !== "number" ||
+      !Number.isFinite(candidateExpiresAtMs)
+    ) {
+      return { status: "INVALID_LEDGER_INPUT" };
+    }
+
+    // 3. Enforce strict 1:1 quote consumption (scoped per tenant_id)
     const consumed = this._queryOne(
-      "SELECT receipt_id, idempotency_key FROM consumed_quotes WHERE quote_id = ?",
+      "SELECT receipt_id, idempotency_key FROM consumed_quotes WHERE tenant_id = ? AND quote_id = ?",
+      tenantId,
       quoteId
     );
     if (consumed) {
       return { status: "QUOTE_ALREADY_CONSUMED", existingReceiptId: consumed.receipt_id };
     }
 
-    // 4. Atomically insert idempotency record, consumed quote marker, and callCount quota
+    // 4. Hard active-row cap per tenant DO (fail closed with 429 instead of evicting unexpired records)
+    const countRow = this._queryOne(
+      "SELECT COUNT(*) AS cnt FROM idempotency_records WHERE tenant_id = ? AND expires_at_ms >= ?",
+      tenantId,
+      nowMs - 60_000
+    );
+    if (Number(countRow?.cnt || 0) >= MAX_ACTIVE_RECORDS_PER_TENANT) {
+      this.pruneExpiredBatch(nowMs, 250, true);
+      const recheck = this._queryOne(
+        "SELECT COUNT(*) AS cnt FROM idempotency_records WHERE tenant_id = ? AND expires_at_ms >= ?",
+        tenantId,
+        nowMs - 60_000
+      );
+      if (Number(recheck?.cnt || 0) >= MAX_ACTIVE_RECORDS_PER_TENANT) {
+        return { status: "LEDGER_CAPACITY_EXCEEDED" };
+      }
+    }
+
+    // Keep consumed_quotes at least as long as BOTH quote TTL and receipt TTL
+    const consumedQuoteExpiryMs = Number.isFinite(quoteExpiresAtMs)
+      ? Math.max(quoteExpiresAtMs, candidateExpiresAtMs)
+      : candidateExpiresAtMs;
+
+    // 5. Atomically insert idempotency record, consumed quote marker, and callCount quota
     this.sql.exec(
       `INSERT INTO idempotency_records
         (store_key, tenant_id, quote_id, binding_hash, receipt_id, response_json, expires_at_ms, created_at_ms)
@@ -282,7 +372,7 @@ export class SandboxLedgerRepository {
       tenantId,
       idempotencyKey,
       candidateReceiptId,
-      candidateExpiresAtMs,
+      consumedQuoteExpiryMs,
       nowMs
     );
     this.sql.exec(
@@ -299,10 +389,43 @@ export class SandboxLedgerRepository {
     return { status: "COMMITTED", responseJson: candidateResponseJson };
   }
 
-  consumeReceiptQuota({ receiptId, nowMs }) {
-    this.pruneExpired(nowMs);
+  consumeReceiptQuota({ tenantId, receiptId, nowMs }) {
+    if (
+      typeof tenantId !== "string" ||
+      !tenantId.trim() ||
+      typeof receiptId !== "string" ||
+      !receiptId.trim() ||
+      typeof nowMs !== "number" ||
+      !Number.isFinite(nowMs)
+    ) {
+      return { allowed: false, reason: "INVALID_QUOTA_REQUEST" };
+    }
+
+    // Atomic guarded SQL increment (eliminates JS read-modify-write races and never runs 3-table prune scans)
+    const updated = this._queryOne(
+      `UPDATE receipt_quotas
+          SET used_calls = used_calls + 1
+        WHERE tenant_id = ?
+          AND receipt_id = ?
+          AND expires_at_ms + 30000 >= ?
+          AND used_calls < max_calls
+        RETURNING used_calls, max_calls`,
+      tenantId,
+      receiptId,
+      nowMs
+    );
+    if (updated) {
+      return {
+        allowed: true,
+        usedCalls: updated.used_calls,
+        maxCalls: updated.max_calls,
+        remainingCalls: updated.max_calls - updated.used_calls
+      };
+    }
+
     const row = this._queryOne(
-      "SELECT max_calls, used_calls, expires_at_ms FROM receipt_quotas WHERE receipt_id = ?",
+      "SELECT max_calls, used_calls, expires_at_ms FROM receipt_quotas WHERE tenant_id = ? AND receipt_id = ?",
+      tenantId,
       receiptId
     );
     if (!row) {
@@ -311,71 +434,80 @@ export class SandboxLedgerRepository {
     if (row.expires_at_ms + 30_000 < nowMs) {
       return { allowed: false, reason: "RECEIPT_EXPIRED" };
     }
-    if (row.used_calls >= row.max_calls) {
-      return {
-        allowed: false,
-        reason: "RECEIPT_QUOTA_EXHAUSTED",
-        usedCalls: row.used_calls,
-        maxCalls: row.max_calls
-      };
-    }
-    const nextUsed = row.used_calls + 1;
-    this.sql.exec("UPDATE receipt_quotas SET used_calls = ? WHERE receipt_id = ?", nextUsed, receiptId);
     return {
-      allowed: true,
-      usedCalls: nextUsed,
-      maxCalls: row.max_calls,
-      remainingCalls: row.max_calls - nextUsed
+      allowed: false,
+      reason: "RECEIPT_QUOTA_EXHAUSTED",
+      usedCalls: row.used_calls,
+      maxCalls: row.max_calls
     };
   }
 }
 
 /**
- * Synchronous per-tenant in-memory fallback used ONLY when env.SANDBOX_LEDGER_DO is unbound
- * (e.g., direct Node.js unit tests). Mirrors SandboxLedgerRepository semantics synchronously with
- * zero await gaps inside critical sections and strict per-tenant isolation.
+ * Synchronous per-tenant in-memory fallback used ONLY when env.SANDBOX_LEDGER_DO is unbound.
+ * Never allocates/evicts buckets on read paths and fails closed instead of evicting unexpired records.
  */
 export class InMemoryTenantLedgerStore {
   constructor() {
     this.tenants = new Map();
   }
 
-  _bucket(tenantId) {
-    let b = this.tenants.get(tenantId);
-    if (!b) {
-      if (this.tenants.size >= MAX_LOCAL_TENANTS) {
-        const oldest = this.tenants.keys().next().value;
-        if (oldest) this.tenants.delete(oldest);
-      }
-      b = { idempotency: new Map(), consumedQuotes: new Map(), quotas: new Map() };
-      this.tenants.set(tenantId, b);
-    }
-    return b;
-  }
-
-  _prune(b, nowMs) {
+  _pruneBucket(b, nowMs) {
     const cutoff = nowMs - 60_000;
     for (const [k, v] of b.idempotency) if (v.expiresAtMs < cutoff) b.idempotency.delete(k);
     for (const [k, v] of b.consumedQuotes) if (v.expiresAtMs < cutoff) b.consumedQuotes.delete(k);
     for (const [k, v] of b.quotas) if (v.expiresAtMs < cutoff) b.quotas.delete(k);
   }
 
+  _pruneEmptyTenants(nowMs) {
+    for (const [tid, b] of this.tenants) {
+      this._pruneBucket(b, nowMs);
+      if (b.idempotency.size === 0 && b.consumedQuotes.size === 0 && b.quotas.size === 0) {
+        this.tenants.delete(tid);
+      }
+    }
+  }
+
   commitOrReplaySettlement(input) {
-    const b = this._bucket(input.tenantId);
-    this._prune(b, input.nowMs);
+    if (typeof input.tenantId !== "string" || !input.tenantId.trim() || !Number.isFinite(input.nowMs)) {
+      return { status: "INVALID_LEDGER_INPUT" };
+    }
+    let b = this.tenants.get(input.tenantId);
+    if (!b) {
+      if (this.tenants.size >= MAX_LOCAL_TENANTS) {
+        this._pruneEmptyTenants(input.nowMs);
+        if (this.tenants.size >= MAX_LOCAL_TENANTS) {
+          return { status: "LEDGER_CAPACITY_EXCEEDED" };
+        }
+      }
+      b = { idempotency: new Map(), consumedQuotes: new Map(), quotas: new Map() };
+      this.tenants.set(input.tenantId, b);
+    }
+    this._pruneBucket(b, input.nowMs);
+
     const existing = b.idempotency.get(input.storeKey);
     if (existing) {
       if (existing.bindingHash !== input.bindingHash) return { status: "IDEMPOTENCY_CONFLICT" };
       return { status: "REPLAY", responseJson: existing.responseJson };
     }
+    if (input.unknownAssetOrPolicy) return { status: "UNKNOWN_ASSET_OR_POLICY" };
+    if (input.policySnapshotMismatch) return { status: "POLICY_SNAPSHOT_MISMATCH" };
     if (input.quoteExpired) return { status: "QUOTE_EXPIRED" };
     const consumed = b.consumedQuotes.get(input.quoteId);
     if (consumed) return { status: "QUOTE_ALREADY_CONSUMED", existingReceiptId: consumed.receiptId };
 
-    if (b.idempotency.size >= MAX_LOCAL_RECORDS_PER_TENANT) {
-      const oldest = b.idempotency.keys().next().value;
-      if (oldest) b.idempotency.delete(oldest);
+    if (
+      b.idempotency.size >= MAX_ACTIVE_RECORDS_PER_TENANT ||
+      b.consumedQuotes.size >= MAX_ACTIVE_RECORDS_PER_TENANT ||
+      b.quotas.size >= MAX_ACTIVE_RECORDS_PER_TENANT
+    ) {
+      return { status: "LEDGER_CAPACITY_EXCEEDED" };
     }
+
+    const consumedQuoteExpiryMs = Number.isFinite(input.quoteExpiresAtMs)
+      ? Math.max(input.quoteExpiresAtMs, input.candidateExpiresAtMs)
+      : input.candidateExpiresAtMs;
+
     b.idempotency.set(input.storeKey, {
       bindingHash: input.bindingHash,
       responseJson: input.candidateResponseJson,
@@ -383,7 +515,7 @@ export class InMemoryTenantLedgerStore {
     });
     b.consumedQuotes.set(input.quoteId, {
       receiptId: input.candidateReceiptId,
-      expiresAtMs: input.candidateExpiresAtMs
+      expiresAtMs: consumedQuoteExpiryMs
     });
     b.quotas.set(input.candidateReceiptId, {
       maxCalls: input.candidateMaxCalls,
@@ -394,8 +526,12 @@ export class InMemoryTenantLedgerStore {
   }
 
   consumeReceiptQuota({ tenantId, receiptId, nowMs }) {
-    const b = this._bucket(tenantId);
-    this._prune(b, nowMs);
+    if (typeof tenantId !== "string" || !tenantId.trim() || typeof receiptId !== "string" || !Number.isFinite(nowMs)) {
+      return { allowed: false, reason: "INVALID_QUOTA_REQUEST" };
+    }
+    // NEVER allocate or evict active tenant buckets on read!
+    const b = this.tenants.get(tenantId);
+    if (!b) return { allowed: false, reason: "RECEIPT_NOT_ISSUED" };
     const row = b.quotas.get(receiptId);
     if (!row) return { allowed: false, reason: "RECEIPT_NOT_ISSUED" };
     if (row.expiresAtMs + 30_000 < nowMs) return { allowed: false, reason: "RECEIPT_EXPIRED" };
@@ -441,22 +577,14 @@ async function ledgerConsumeQuota(env, { tenantId, receiptId, nowMs }) {
   return store.consumeReceiptQuota({ tenantId, receiptId, nowMs });
 }
 
-function uint8ToBase64Url(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/gu, "-").replace(/\//gu, "_").replace(/=+$/u, "");
-}
-
 async function signDomainSeparatedEd25519(domainPrefix, canonicalJson, privateKey) {
   const bytes = encodeDomainSeparatedBytes(domainPrefix, canonicalJson);
   const sigBuf = await crypto.subtle.sign({ name: "Ed25519" }, privateKey, bytes);
-  return uint8ToBase64Url(new Uint8Array(sigBuf));
+  return bytesToBase64Url(new Uint8Array(sigBuf));
 }
 
 async function sha256Hex(text) {
-  const bytes = new TextEncoder().encode(String(text));
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  return sha256HexBytes(new TextEncoder().encode(String(text)));
 }
 
 async function getLiveSandboxSigner(env) {
@@ -681,6 +809,10 @@ export const MCP_TOOLS = Object.freeze([
       type: "object",
       properties: {
         receipt: {
+          oneOf: [
+            { type: "object" },
+            { type: "string", minLength: 1, maxLength: 32768 }
+          ],
           description: "Signed receipt object OR compact base64url X-IAE-License-Receipt header string. Omit to verify the Phase A golden sample fixture."
         },
         publicJwk: {
@@ -689,7 +821,7 @@ export const MCP_TOOLS = Object.freeze([
         },
         expectedPolicyId: { type: "string", format: "uuid", description: "Optional expected policy UUID" },
         expectedAssetId: { type: "string", format: "uuid", description: "Optional expected asset UUID" },
-        expectedAudience: { type: "string", minLength: 3, maxLength: 128, description: "Optional expected publisher hostname" },
+        expectedAudience: { type: "string", minLength: 3, maxLength: 128, pattern: "^[A-Za-z0-9.-]+$", description: "Optional expected publisher hostname" },
         requireExpiry: { type: "boolean", description: "Require non-expired expiresAt (default: true)" },
         simulateTamper: { type: "boolean", description: "If true when receipt is omitted, mutates totalMinorUnits to demonstrate fail-closed rejection" }
       },
@@ -706,7 +838,7 @@ const MCP_TOOL_MAP = new Map(MCP_TOOLS.map((t) => [t.name, t]));
  */
 export function validateToolArgs(schema, args, path = "arguments") {
   if (!args || typeof args !== "object" || Array.isArray(args)) {
-    return { ok: false, field: path, expected: "plain object", received: Array.isArray(args) ? "array" : typeof args };
+    return { ok: false, field: path, expected: "plain object", received: args === null ? "null" : (Array.isArray(args) ? "array" : typeof args) };
   }
   const props = schema.properties || {};
   const allowedKeys = Object.keys(props);
@@ -719,12 +851,13 @@ export function validateToolArgs(schema, args, path = "arguments") {
   }
   if (Array.isArray(schema.required)) {
     for (const req of schema.required) {
-      if (args[req] === undefined) {
+      if (!Object.prototype.hasOwnProperty.call(args, req) || args[req] === undefined) {
         return { ok: false, field: `${path}.${req}`, expected: "required field", received: "undefined", allowedKeys };
       }
     }
   }
   for (const [key, propSchema] of Object.entries(props)) {
+    if (!Object.prototype.hasOwnProperty.call(args, key)) continue;
     const val = args[key];
     if (val === undefined) continue;
     const err = validateSchemaValue(propSchema, val, `${path}.${key}`);
@@ -734,13 +867,20 @@ export function validateToolArgs(schema, args, path = "arguments") {
 }
 
 function validateSchemaValue(schema, val, field) {
-  if (!schema.type) return null; // union/open field validated in tool handler (e.g. receipt: object | string)
+  if (Array.isArray(schema.oneOf)) {
+    for (const branch of schema.oneOf) {
+      if (validateSchemaValue(branch, val, field) === null) return null;
+    }
+    return { ok: false, field, expected: `oneOf(${schema.oneOf.map((b) => b.type).join("|")})`, received: val === null ? "null" : (Array.isArray(val) ? "array" : typeof val) };
+  }
   if (schema.type === "string") {
     if (typeof val !== "string") return { ok: false, field, expected: "string", received: typeof val };
     if (schema.minLength !== undefined && val.length < schema.minLength) return { ok: false, field, expected: `minLength ${schema.minLength}`, received: `length ${val.length}` };
     if (schema.maxLength !== undefined && val.length > schema.maxLength) return { ok: false, field, expected: `maxLength ${schema.maxLength}`, received: `length ${val.length}` };
+    if (schema.minLength !== undefined && schema.minLength >= 1 && !val.trim()) return { ok: false, field, expected: "non-whitespace string", received: "whitespace-only" };
     if (schema.enum && !schema.enum.includes(val)) return { ok: false, field, expected: `enum [${schema.enum.join(", ")}]`, received: val };
     if (schema.format === "uuid" && !UUID_RE.test(val)) return { ok: false, field, expected: "uuid", received: val };
+    if (schema.pattern && !new RegExp(schema.pattern, "u").test(val)) return { ok: false, field, expected: `pattern ${schema.pattern}`, received: val };
     return null;
   }
   if (schema.type === "boolean") {
@@ -755,8 +895,8 @@ function validateSchemaValue(schema, val, field) {
     return null;
   }
   if (schema.type === "object") {
-    if (!val || typeof val !== "object" || Array.isArray(val)) return { ok: false, field, expected: "object", received: val === null ? "null" : typeof val };
-    if (schema.properties) {
+    if (!val || typeof val !== "object" || Array.isArray(val)) return { ok: false, field, expected: "object", received: val === null ? "null" : (Array.isArray(val) ? "array" : typeof val) };
+    if (schema.properties || schema.required || schema.additionalProperties === false) {
       const sub = validateToolArgs(schema, val, field);
       if (!sub.ok) return sub;
     }
@@ -774,7 +914,7 @@ function validateSchemaValue(schema, val, field) {
     }
     return null;
   }
-  return null;
+  return { ok: false, field, expected: "supported schema type", received: String(schema.type) };
 }
 
 function escapeXml(value) {
@@ -863,7 +1003,8 @@ export function allocateLargestRemainder(totalMinor, splits) {
     throw new Error(`INVALID_WEIGHTS: weightPpm sum must equal 1000000 (got ${totalPpmBig.toString()}).`);
   }
 
-  const totalMinorBig = BigInt(totalMinor);
+  const safeTotalMinor = totalMinor === 0 ? 0 : totalMinor;
+  const totalMinorBig = BigInt(safeTotalMinor);
   const rows = validated.map((s) => {
     const numerator = totalMinorBig * s.weightBig;
     return {
@@ -892,14 +1033,20 @@ export function allocateLargestRemainder(totalMinor, splits) {
     ranked[i].floorBig += 1n;
   }
 
+  // Deterministic ASCII order + exact integer weightPpm prevent order/precision digest collisions
+  const sortedRows = [...rows].sort((a, b) =>
+    a.beneficiaryId < b.beneficiaryId ? -1 : a.beneficiaryId > b.beneficiaryId ? 1 : 0
+  );
+
   let creditSumBig = 0n;
-  const allocations = rows.map((r) => {
+  const allocations = sortedRows.map((r) => {
     if (r.floorBig < 0n || r.floorBig > totalMinorBig) {
       throw new Error("ROYALTY_POOL_BOUND_VIOLATION");
     }
     creditSumBig += r.floorBig;
     return {
       beneficiaryId: r.beneficiaryId,
+      weightPpm: r.weightPpm,
       weightPercent: Number((r.weightPpm / 10000).toFixed(2)),
       allocatedMinorUnits: Number(r.floorBig)
     };
@@ -911,7 +1058,7 @@ export function allocateLargestRemainder(totalMinor, splits) {
 
   return {
     allocations,
-    debitMinorUnits: totalMinor,
+    debitMinorUnits: safeTotalMinor,
     creditMinorUnits: Number(creditSumBig),
     roundingDriftMinorUnits: 0
   };
@@ -920,6 +1067,14 @@ export function allocateLargestRemainder(totalMinor, splits) {
 function sanitizeUntrustedHeader(val, maxLen = 256) {
   if (typeof val !== "string") return null;
   return val.replace(/[\r\n\0]/gu, "").trim().slice(0, maxLen) || null;
+}
+
+function sanitizeOptionalPublicHttpsUrl(rawVal) {
+  if (typeof rawVal !== "string") return null;
+  const cleaned = rawVal.replace(/[\r\n\0]/gu, "").trim().slice(0, 512);
+  if (!cleaned) return null;
+  const check = validatePublicHttpsUrl(cleaned);
+  return check.ok ? check.parsed.href : null;
 }
 
 function wrapUntrustedExternal(payload, source) {
@@ -933,51 +1088,62 @@ function wrapUntrustedExternal(payload, source) {
   };
 }
 
+/**
+ * Unified integer basis-point MarketBench-inspired calibration heuristic (identical across Worker, Stdio MCP, & UI).
+ */
+export function computeMarketBenchHeuristic({
+  realizedPassRatePct,
+  statedConfidencePct,
+  actualToEstimatedCostRatio = 1.0,
+  acceptedDisputes = 0,
+  claimedSlaProbability = null
+}) {
+  const passPct = Math.max(0, Math.min(100, Number(realizedPassRatePct)));
+  const statedPct = Math.max(0, Math.min(100, Number(statedConfidencePct)));
+  const costRatio = Number.isFinite(Number(actualToEstimatedCostRatio))
+    ? Math.max(0.1, Math.min(100, Number(actualToEstimatedCostRatio)))
+    : 1.0;
+  const disputes = Number.isFinite(Number(acceptedDisputes))
+    ? Math.max(0, Math.min(50, Math.floor(Number(acceptedDisputes))))
+    : 0;
+
+  const passBps = Math.round(passPct * 100); // 0..10000
+  const statedBps = Math.round(statedPct * 100); // 0..10000
+  const overconfidenceGapPct = Number(((statedBps - passBps) / 100).toFixed(2));
+  const calPenalty = Math.min(Math.floor((Math.abs(statedBps - passBps) + 50) / 100), 35);
+  const costPenalty = costRatio > 2 ? Math.min(Math.round((costRatio - 1) * 4), 25) : 0;
+  const disputePenalty = Math.min(disputes * 12, 40);
+  const qualityScore = Math.max(0, Math.min(100, Math.round(passBps / 100) - calPenalty - costPenalty - disputePenalty));
+  const tier = qualityScore >= 85 ? "TIER A" : qualityScore >= 70 ? "TIER B" : "TIER C";
+  const baseEscrow = qualityScore >= 85 ? 5 : qualityScore >= 70 ? 12 : 25;
+  const escrowP = claimedSlaProbability !== null && claimedSlaProbability !== undefined && Number.isFinite(Number(claimedSlaProbability))
+    ? Math.max(0, Math.min(1, Number(claimedSlaProbability)))
+    : statedBps / 10_000;
+  const pBps = Math.round(escrowP * 10_000);
+  const calibratedEscrowPct = Math.max(0, Math.min(50, Math.round((baseEscrow * (5_000 + pBps)) / 10_000)));
+  return {
+    qualityScore,
+    tier,
+    overconfidenceGapPct,
+    calibratedEscrowPct,
+    penalties: { calibration: calPenalty, costRatio: costPenalty, disputes: disputePenalty }
+  };
+}
+
 async function readBoundedJson(request, maxBytes) {
-  const cl = Number(request.headers.get("content-length") || 0);
-  if (Number.isFinite(cl) && cl > maxBytes) {
-    return { ok: false, status: 413, error: "PAYLOAD_TOO_LARGE", message: `Request body exceeds ${maxBytes} bytes.` };
-  }
-  if (!request.body || typeof request.body.getReader !== "function") {
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > maxBytes) {
+  try {
+    const text = await readBoundedText(request, maxBytes);
+    if (!text.trim()) return { ok: false, status: 400, error: "INVALID_JSON", message: "Empty request body." };
+    try {
+      return { ok: true, data: JSON.parse(text) };
+    } catch {
+      return { ok: false, status: 400, error: "INVALID_JSON", message: "Request body must be valid UTF-8 JSON." };
+    }
+  } catch (err) {
+    const msg = String(err?.message || err);
+    if (msg.includes("TOO_LARGE")) {
       return { ok: false, status: 413, error: "PAYLOAD_TOO_LARGE", message: `Request body exceeds ${maxBytes} bytes.` };
     }
-    if (!raw.trim()) return { ok: false, status: 400, error: "INVALID_JSON", message: "Empty request body." };
-    try {
-      return { ok: true, data: JSON.parse(raw) };
-    } catch {
-      return { ok: false, status: 400, error: "INVALID_JSON", message: "Request body must be valid JSON." };
-    }
-  }
-  const reader = request.body.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        return { ok: false, status: 413, error: "PAYLOAD_TOO_LARGE", message: `Request body exceeds ${maxBytes} bytes.` };
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  if (total === 0) return { ok: false, status: 400, error: "INVALID_JSON", message: "Empty request body." };
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) {
-    merged.set(c, offset);
-    offset += c.byteLength;
-  }
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(merged);
-    return { ok: true, data: JSON.parse(text) };
-  } catch {
     return { ok: false, status: 400, error: "INVALID_JSON", message: "Request body must be valid UTF-8 JSON." };
   }
 }
@@ -994,7 +1160,7 @@ async function executeMcpTool(name, args = {}, env = {}, batchState = { external
         homepage: "https://airightx.com",
         remoteMcpEndpoint: "https://airightx.com/mcp",
         npmPackages: {
-          mcpServer: "@airightx/mcp-server@0.2.2",
+          mcpServer: `@airightx/mcp-server@${STDIO_MCP_SERVER_VERSION}`,
           gate402: `@airightx/gate-402@${GATE_402_VERSION}`
         },
         endpoints: {
@@ -1063,13 +1229,13 @@ async function executeMcpTool(name, args = {}, env = {}, batchState = { external
       };
     }
 
-    // Block all other same-origin / airightx.com subdomain probing (anti-self-SSRF)
-    if (hostLower === "airightx.com" || hostLower.endsWith(".airightx.com")) {
+    // Block all other same-origin / airightx.com / workers.dev probing (anti-self-SSRF)
+    if (hostLower === "airightx.com" || hostLower.endsWith(".airightx.com") || hostLower.endsWith(".workers.dev")) {
       return {
         ok: false,
         result: {
           code: "SSRF_BLOCKED",
-          error: "SSRF_BLOCKED: Probing internal/self airightx.com routes other than /api/demo/402-feed is forbidden.",
+          error: "SSRF_BLOCKED: Probing internal/self airightx.com or *.workers.dev routes other than /api/demo/402-feed is forbidden.",
           targetUrl: parsed.href,
           ssrfGuardTriggered: true
         }
@@ -1105,11 +1271,11 @@ async function executeMcpTool(name, args = {}, env = {}, batchState = { external
       const rawAssetId = sanitizeUntrustedHeader(res.headers.get("x-iae-asset-id"), 64);
       const policyId = rawPolicyId && UUID_RE.test(rawPolicyId) ? rawPolicyId : null;
       const assetId = rawAssetId && UUID_RE.test(rawAssetId) ? rawAssetId : null;
-      const exchange = sanitizeUntrustedHeader(res.headers.get("x-iae-exchange"), 256);
-      const remoteMcp = sanitizeUntrustedHeader(res.headers.get("x-iae-mcp"), 256);
-      const jwksEndpoint = sanitizeUntrustedHeader(res.headers.get("x-iae-jwks"), 256);
-      const quoteEndpoint = sanitizeUntrustedHeader(res.headers.get("x-iae-quote-endpoint"), 256);
-      const receiptEndpoint = sanitizeUntrustedHeader(res.headers.get("x-iae-receipt-endpoint"), 256);
+      const exchange = sanitizeOptionalPublicHttpsUrl(res.headers.get("x-iae-exchange"));
+      const remoteMcp = sanitizeOptionalPublicHttpsUrl(res.headers.get("x-iae-mcp"));
+      const jwksEndpoint = sanitizeOptionalPublicHttpsUrl(res.headers.get("x-iae-jwks"));
+      const quoteEndpoint = sanitizeOptionalPublicHttpsUrl(res.headers.get("x-iae-quote-endpoint"));
+      const receiptEndpoint = sanitizeOptionalPublicHttpsUrl(res.headers.get("x-iae-receipt-endpoint"));
       const detected =
         res.status === 402 &&
         (Boolean(rawLink && /rel="?airightx-license"?/iu.test(rawLink)) ||
@@ -1174,33 +1340,24 @@ async function executeMcpTool(name, args = {}, env = {}, batchState = { external
   }
 
   if (name === "airightx_evaluate_marketbench_score") {
-    const passRatePct = args.realizedPassRatePct;
-    const statedPct = args.statedConfidencePct;
-    const costRatio = args.actualToEstimatedCostRatio ?? 1.0;
-    const disputes = args.acceptedDisputes ?? 0;
-
-    const pass = passRatePct / 100;
-    const stated = statedPct / 100;
-    const overconfidenceGapPct = Number(((stated - pass) * 100).toFixed(2));
-    const calPenalty = Math.min(Math.round(Math.abs(stated - pass) * 100), 35);
-    const costPenalty = costRatio > 2 ? Math.min(Math.round((costRatio - 1) * 4), 25) : 0;
-    const disputePenalty = Math.min(disputes * 12, 40);
-    const qualityScore = Math.max(0, Math.min(100, Math.round(pass * 100 - calPenalty - costPenalty - disputePenalty)));
-    const tier = qualityScore >= 85 ? "TIER A" : qualityScore >= 70 ? "TIER B" : "TIER C";
-    const baseEscrow = qualityScore >= 85 ? 5 : qualityScore >= 70 ? 12 : 25;
-    const calibratedEscrowPct = Math.max(0, Math.min(50, Math.round(baseEscrow * (0.5 + stated))));
-    const badgeUrl = `https://airightx.com/badges/live.svg?score=${qualityScore}&label=${encodeURIComponent("self-reported demo")}`;
+    const scored = computeMarketBenchHeuristic({
+      realizedPassRatePct: args.realizedPassRatePct,
+      statedConfidencePct: args.statedConfidencePct,
+      actualToEstimatedCostRatio: args.actualToEstimatedCostRatio ?? 1.0,
+      acceptedDisputes: args.acceptedDisputes ?? 0
+    });
+    const badgeUrl = `https://airightx.com/badges/live.svg?score=${scored.qualityScore}&label=${encodeURIComponent("self-reported demo")}`;
 
     return {
       ok: true,
       result: {
         agentId: args.agentId || "unnamed-agent",
         methodology: "airightx Heuristic Inspired by MarketBench (arXiv:2604.23897)",
-        qualityScore,
-        tier,
-        overconfidenceGapPct,
-        calibratedEscrowPct,
-        penalties: { calibration: calPenalty, costRatio: costPenalty, disputes: disputePenalty },
+        qualityScore: scored.qualityScore,
+        tier: scored.tier,
+        overconfidenceGapPct: scored.overconfidenceGapPct,
+        calibratedEscrowPct: scored.calibratedEscrowPct,
+        penalties: scored.penalties,
         demoBadgeUrl: badgeUrl,
         nonFinancialNotice: "Self-reported software calibration heuristic only; not an audited ranking, credit score, or legal guarantee.",
         authorityBoundary: PHASE_A_BOUNDARY
@@ -1297,7 +1454,7 @@ async function executeMcpTool(name, args = {}, env = {}, batchState = { external
           currency,
           ...clearing,
           platformFeeMinorUnits: 0,
-          disputeReversalPolicy: "REJECT -> 1 reversal | ACCEPT -> 2 reversals",
+          disputeReversalPolicy: "Planned private /v1/* clearing policy (not live in Phase A): REJECT -> 1 reversal | ACCEPT -> 2 reversals",
           receiptDigestSha256: receiptDigest,
           authorityBoundary: PHASE_A_BOUNDARY
         }
@@ -1380,27 +1537,63 @@ async function executeMcpTool(name, args = {}, env = {}, batchState = { external
     const usingCallerJwk = Object.prototype.hasOwnProperty.call(args, "publicJwk") && args.publicJwk !== undefined;
     const jwksState = await getLiveJwks(env);
     const jwksOrKey = usingCallerJwk ? args.publicJwk : { keys: jwksState.keys };
+    const normalizedExpectedAud = typeof args.expectedAudience === "string" ? args.expectedAudience.trim().toLowerCase() : "";
 
     const verification = await verifyAirightxReceiptSignature(targetReceipt, jwksOrKey, {
       expectedPolicyId: args.expectedPolicyId,
       expectedAssetId: args.expectedAssetId,
       expectedAudience: args.expectedAudience,
       requireExpiry: args.requireExpiry !== false,
-      allowSampleKey: !args.expectedAudience || args.expectedAudience === "sample.airightx.invalid"
+      allowSampleKey: !normalizedExpectedAud || normalizedExpectedAud === "sample.airightx.invalid"
     });
 
-    const { issuer, audience, receiptId, quoteId, idempotencyKey, policyId, assetId, assetCode, ...safeVerdict } = verification;
+    const isSampleFixture = verification.keyPurpose === "sample-only";
+    const trustAnchor = usingCallerJwk
+      ? "caller-supplied-untrusted-jwk"
+      : (isSampleFixture ? "airightx-sample-fixture-only" : "airightx-jwks");
+    const trustedByAirightx = !usingCallerJwk && verification.verified === true && !isSampleFixture;
+
+    // Strict allowlist of safe top-level verdict fields — zero attacker-controlled strings escape untrustedExternalData!
+    const safeStatusMessage = verification.verified
+      ? (isSampleFixture
+          ? "Sample-only Ed25519 fixture verified (non-unlocking demo fixture; not a live resource entitlement)."
+          : "Cryptographic domain-separated Ed25519 signature, TTL, and publisher/policy binding verified.")
+      : `Verification rejected fail-closed (${verification.reason || "VERIFICATION_FAILED"}).`;
+
     return {
       ok: true,
       result: {
-        trustAnchor: usingCallerJwk ? "caller-supplied-untrusted-jwk" : "airightx-jwks",
-        trustedByAirightx: !usingCallerJwk && verification.verified === true,
+        trustAnchor,
+        trustedByAirightx,
         ...(usingCallerJwk ? {} : { jwksEndpoint: "https://airightx.com/.well-known/jwks.json" }),
         verifierUiUrl: "https://airightx.com/verify",
-        ...safeVerdict,
+        verified: verification.verified === true,
+        reason: verification.reason,
+        message: safeStatusMessage,
+        artifactType: verification.artifactType || null,
+        keyPurpose: verification.keyPurpose || null,
+        alg: verification.alg || null,
+        issuedAt: verification.issuedAt || null,
+        expiresAt: verification.expiresAt || null,
+        computedPayloadSha256: verification.computedPayloadSha256 || null,
+        authorityBoundary: PHASE_A_BOUNDARY,
         ...wrapUntrustedExternal(
-          { issuer, audience, receiptId, quoteId, idempotencyKey, policyId, assetId, assetCode },
-          "Signed receipt payload claims"
+          {
+            kid: verification.kid || null,
+            issuer: verification.issuer || null,
+            audience: verification.audience || null,
+            tenantId: verification.tenantId || null,
+            receiptId: verification.receiptId || null,
+            quoteId: verification.quoteId || null,
+            idempotencyKey: verification.idempotencyKey || null,
+            policyId: verification.policyId || null,
+            assetId: verification.assetId || null,
+            assetCode: verification.assetCode || null,
+            callCount: verification.callCount ?? null,
+            policySnapshotHash: verification.policySnapshotHash || null,
+            expectedPayloadSha256: verification.expectedPayloadSha256 || null
+          },
+          "Signed receipt envelope and payload claims"
         )
       }
     };
@@ -1409,16 +1602,14 @@ async function executeMcpTool(name, args = {}, env = {}, batchState = { external
   return { ok: false, result: { code: "UNKNOWN_TOOL", error: `Unknown tool: ${name}` } };
 }
 
-function classifyAgentClient(userAgent) {
+function classifyAgentClient(userAgent, headersObj = {}) {
   const ua = String(userAgent || "");
-  if (/GPTBot/iu.test(ua)) return "GPTBot";
-  if (/OAI-SearchBot/iu.test(ua)) return "OAI-SearchBot";
-  if (/ClaudeBot|Claude-Web|Anthropic/iu.test(ua)) return "ClaudeBot";
-  if (/PerplexityBot/iu.test(ua)) return "PerplexityBot";
-  if (/Google-Extended|Googlebot/iu.test(ua)) return "GoogleBot";
   if (/Glama|mcp-proxy/iu.test(ua)) return "Glama";
   if (/mcp-registry/iu.test(ua)) return "OfficialMCPRegistry";
-  if (/airightx|mcp|modelcontextprotocol|arcade|smithery/iu.test(ua)) return "MCP-Client";
+  const aiClass = classifyAiAgent(ua, headersObj);
+  if (aiClass.isAiAgent) return aiClass.agentClass;
+  if (/Googlebot/iu.test(ua)) return "GoogleBot";
+  if (/arcade|smithery/iu.test(ua)) return "MCP-Client";
   if (/curl|wget|node|python|undici|axios|go-http/iu.test(ua)) return "CLI-SDK";
   if (/Mozilla|Chrome|Safari|Firefox|Edg/iu.test(ua)) return "Browser";
   return "Unknown";
@@ -1434,7 +1625,10 @@ function logAgentTelemetry(request, route, status, extra = {}) {
         route,
         method: request.method,
         status,
-        clientClass: classifyAgentClient(request.headers.get("user-agent")),
+        clientClass: classifyAgentClient(request.headers.get("user-agent"), {
+          "x-agent-id": request.headers.get("x-agent-id") || "",
+          "x-ai-agent": request.headers.get("x-ai-agent") || ""
+        }),
         country: typeof cf.country === "string" ? cf.country : "XX",
         ...extra
       })
@@ -1444,34 +1638,101 @@ function logAgentTelemetry(request, route, status, extra = {}) {
   }
 }
 
+function isValidRequestId(id) {
+  return (typeof id === "string" && id.length > 0) || (typeof id === "number" && Number.isSafeInteger(id));
+}
+
+function isPlainObject(v) {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+function acceptsJsonMediaType(acceptHeader) {
+  if (!acceptHeader || !acceptHeader.trim()) return true;
+  const ranges = acceptHeader.split(",");
+  for (const rawRange of ranges) {
+    const parts = rawRange.trim().toLowerCase().split(";").map((s) => s.trim());
+    const media = parts[0];
+    if (!media) continue;
+    let q = 1;
+    for (let i = 1; i < parts.length; i++) {
+      if (parts[i].startsWith("q=")) {
+        const parsed = Number(parts[i].slice(2));
+        if (Number.isFinite(parsed)) q = parsed;
+      }
+    }
+    if (q <= 0) continue;
+    if (media === "application/json" || media === "application/*" || media === "*/*") {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function handleJsonRpcMessage(msg, env, batchState) {
-  if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
+  if (!isPlainObject(msg)) {
     return {
       httpStatus: 400,
       payload: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" } }
     };
   }
 
-  // Client-sent JSON-RPC response (no method, has result or error) -> 202 Accepted per MCP 2025-03-26
-  if (msg.jsonrpc === "2.0" && typeof msg.method !== "string" && ("result" in msg || "error" in msg)) {
+  const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined;
+
+  // Client-sent JSON-RPC response: no method, valid id, and exactly one of result or error
+  if (
+    msg.jsonrpc === "2.0" &&
+    !Object.prototype.hasOwnProperty.call(msg, "method") &&
+    hasId &&
+    isValidRequestId(msg.id) &&
+    (Object.prototype.hasOwnProperty.call(msg, "result") !== Object.prototype.hasOwnProperty.call(msg, "error"))
+  ) {
     return null;
   }
 
-  if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+  if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string" || !msg.method.trim()) {
     return {
       httpStatus: 400,
       payload: {
         jsonrpc: "2.0",
-        id: "id" in msg ? msg.id : null,
+        id: hasId && isValidRequestId(msg.id) ? msg.id : null,
         error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" }
       }
     };
   }
 
-  const isNotification = !Object.prototype.hasOwnProperty.call(msg, "id") || msg.id === undefined;
+  // Per MCP 2025-03-26: RequestId MUST NOT be null (and must be non-empty string or safe integer)
+  if (hasId && !isValidRequestId(msg.id)) {
+    return {
+      httpStatus: 400,
+      payload: {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Invalid JSON-RPC Request id: must be a non-empty string or safe integer (null forbidden in MCP 2025-03-26)." }
+      }
+    };
+  }
+
+  if (msg.params !== undefined && !isPlainObject(msg.params)) {
+    return {
+      httpStatus: 400,
+      payload: {
+        jsonrpc: "2.0",
+        id: hasId ? msg.id : null,
+        error: { code: -32602, message: "params must be a JSON object when provided." }
+      }
+    };
+  }
+
+  const isNotification = !hasId;
   const id = msg.id;
 
   if (msg.method === "notifications/initialized" || msg.method === "notifications/cancelled") {
+    if (hasId) {
+      return {
+        httpStatus: 400,
+        payload: { jsonrpc: "2.0", id, error: { code: -32600, message: `Notification method '${msg.method}' MUST NOT include an id.` } }
+      };
+    }
     return null;
   }
 
@@ -1512,55 +1773,55 @@ async function handleJsonRpcMessage(msg, env, batchState) {
   }
 
   if (msg.method === "tools/call") {
+    // Per MCP 2025-03-26: tools/call is strictly a Request and MUST NOT execute side effects as a notification
+    if (isNotification) {
+      return {
+        httpStatus: 400,
+        payload: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "tools/call requires a valid Request id." } }
+      };
+    }
     const toolName = msg.params?.name;
-    const toolArgs = msg.params?.arguments ?? {};
+    const toolArgs = msg.params?.arguments === undefined ? {} : msg.params.arguments;
     if (typeof toolName !== "string") {
-      return isNotification
-        ? null
-        : {
-            httpStatus: 200,
-            payload: {
-              jsonrpc: "2.0",
-              id,
-              error: { code: -32602, message: "Missing params.name", data: { availableTools: MCP_TOOLS.map((t) => t.name) } }
-            }
-          };
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: "Missing params.name", data: { availableTools: MCP_TOOLS.map((t) => t.name) } }
+        }
+      };
     }
     const toolDef = MCP_TOOL_MAP.get(toolName);
     if (!toolDef) {
-      return isNotification
-        ? null
-        : {
-            httpStatus: 200,
-            payload: {
-              jsonrpc: "2.0",
-              id,
-              error: { code: -32602, message: `Unknown tool '${toolName}'`, data: { availableTools: MCP_TOOLS.map((t) => t.name) } }
-            }
-          };
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: `Unknown tool '${toolName}'`, data: { availableTools: MCP_TOOLS.map((t) => t.name) } }
+        }
+      };
     }
 
     const validation = validateToolArgs(toolDef.inputSchema, toolArgs);
     if (!validation.ok) {
-      return isNotification
-        ? null
-        : {
-            httpStatus: 200,
-            payload: {
-              jsonrpc: "2.0",
-              id,
-              error: {
-                code: -32602,
-                message: `Invalid params for '${toolName}' at ${validation.field}: expected ${validation.expected}, got ${validation.received}`,
-                data: validation
-              }
-            }
-          };
+      return {
+        httpStatus: 200,
+        payload: {
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: -32602,
+            message: `Invalid params for '${toolName}' at ${validation.field}: expected ${validation.expected}, got ${validation.received}`,
+            data: validation
+          }
+        }
+      };
     }
 
     try {
       const outcome = await executeMcpTool(toolName, toolArgs, env, batchState);
-      if (isNotification) return null;
       return {
         httpStatus: 200,
         payload: {
@@ -1574,7 +1835,6 @@ async function handleJsonRpcMessage(msg, env, batchState) {
         }
       };
     } catch (err) {
-      if (isNotification) return null;
       return {
         httpStatus: 200,
         payload: {
@@ -1600,7 +1860,8 @@ export function renderTrustBadgeSvg(rawScore, rawLabel = "self-reported demo") {
   const cleanLabel = BADGE_LABEL_RE.test(trimmed) ? trimmed : "self-reported demo";
   const label = escapeXml(cleanLabel);
   const tier = score >= 85 ? "TIER A" : score >= 70 ? "TIER B" : "TIER C";
-  const color = score >= 85 ? "#059669" : score >= 70 ? "#d97706" : "#dc2626";
+  // WCAG 2.1 AA >= 4.5:1 contrast with white text
+  const color = score >= 85 ? "#047857" : score >= 70 ? "#b45309" : "#b91c1c";
   const rightText = `${score}/100 · ${tier}`;
   const leftW = Math.max(118, cleanLabel.length * 7 + 16);
   const rightW = Math.max(114, rightText.length * 7 + 18);
@@ -1659,13 +1920,35 @@ export async function handleWorkerFetch(request, env = {}) {
             "/api/demo/receipts",
             "/api/demo/approve",
             "/api/verify",
+            "/api/verify/sample",
+            "/publishers.json",
+            "/api/publishers/estimate",
             "/badges/live.svg",
             "/.well-known/*",
             "/llms.txt",
             "/llms-full.txt",
             "/openapi.json"
           ],
-          classifiedClients: ["GPTBot", "OAI-SearchBot", "ClaudeBot", "PerplexityBot", "GoogleBot", "Glama", "OfficialMCPRegistry", "MCP-Client", "CLI-SDK", "Browser"]
+          classifiedClients: [
+            "GPTBot",
+            "OAI-SearchBot",
+            "ClaudeBot",
+            "PerplexityBot",
+            "Google-Extended",
+            "Applebot-Extended",
+            "Bytespider",
+            "CCBot",
+            "Meta-ExternalAgent",
+            "Amazonbot",
+            "Declared-Agent",
+            "GoogleBot",
+            "Glama",
+            "OfficialMCPRegistry",
+            "MCP-Client",
+            "CLI-SDK",
+            "Browser",
+            "Unknown"
+          ]
         },
         publicRegistries: {
           npmMcpServer: "https://www.npmjs.com/package/@airightx/mcp-server",
@@ -1764,24 +2047,42 @@ export async function handleWorkerFetch(request, env = {}) {
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return jsonResp({ verified: false, reason: "INVALID_JSON_OBJECT", message: "Request body must be a JSON object." }, 400);
       }
+      if (body.expectedPolicyId !== undefined && (typeof body.expectedPolicyId !== "string" || !UUID_RE.test(body.expectedPolicyId.trim()))) {
+        return jsonResp({ verified: false, reason: "INVALID_PARAMS", message: "expectedPolicyId must be a valid UUID string." }, 400);
+      }
+      if (body.expectedAssetId !== undefined && (typeof body.expectedAssetId !== "string" || !UUID_RE.test(body.expectedAssetId.trim()))) {
+        return jsonResp({ verified: false, reason: "INVALID_PARAMS", message: "expectedAssetId must be a valid UUID string." }, 400);
+      }
+      if (body.expectedAudience !== undefined && (typeof body.expectedAudience !== "string" || !HOSTNAME_RE.test(body.expectedAudience.trim()))) {
+        return jsonResp({ verified: false, reason: "INVALID_PARAMS", message: "expectedAudience must be a valid non-empty DNS hostname." }, 400);
+      }
+      if (body.publicJwk !== undefined && body.publicJwk !== null && !isPlainObject(body.publicJwk)) {
+        return jsonResp({ verified: false, reason: "INVALID_PARAMS", message: "publicJwk must be a JSON object when provided." }, 400);
+      }
       const receipt = "receipt" in body ? body.receipt : body;
       const usingCallerJwk = body.publicJwk !== undefined && body.publicJwk !== null;
       const jwksState = await getLiveJwks(env);
       const jwksOrKey = usingCallerJwk ? body.publicJwk : { keys: jwksState.keys };
       const requireExpiry = body.requireExpiry !== false;
+      const normalizedAud = typeof body.expectedAudience === "string" ? body.expectedAudience.trim().toLowerCase() : "";
       const verifyOpts = {
-        expectedPolicyId: body.expectedPolicyId,
-        expectedAssetId: body.expectedAssetId,
-        expectedAudience: body.expectedAudience,
+        expectedPolicyId: body.expectedPolicyId?.trim(),
+        expectedAssetId: body.expectedAssetId?.trim(),
+        expectedAudience: normalizedAud || undefined,
         requireExpiry,
-        allowSampleKey: !body.expectedAudience || body.expectedAudience === "sample.airightx.invalid"
+        allowSampleKey: !normalizedAud || normalizedAud === "sample.airightx.invalid"
       };
       const result = await verifyAirightxReceiptSignature(receipt, jwksOrKey, verifyOpts);
+      const isSampleFixture = result.keyPurpose === "sample-only";
+      const trustAnchor = usingCallerJwk
+        ? "caller-supplied-untrusted-jwk"
+        : (isSampleFixture ? "airightx-sample-fixture-only" : "airightx-jwks");
+      const trustedByAirightx = !usingCallerJwk && result.verified === true && !isSampleFixture;
       logAgentTelemetry(request, "/api/verify", 200, { verified: result.verified, reason: result.reason });
       return jsonResp(
         {
-          trustAnchor: usingCallerJwk ? "caller-supplied-untrusted-jwk" : "airightx-jwks",
-          trustedByAirightx: !usingCallerJwk && result.verified === true,
+          trustAnchor,
+          trustedByAirightx,
           expiryEnforced: requireExpiry,
           ...(usingCallerJwk ? {} : { jwksEndpoint: "https://airightx.com/.well-known/jwks.json" }),
           ...result
@@ -1834,37 +2135,59 @@ export async function handleWorkerFetch(request, env = {}) {
       );
     }
     if (request.method === "POST") {
-      const contentType = (request.headers.get("content-type") || "").toLowerCase();
-      if (contentType && !contentType.includes("application/json")) {
+      // MCP 2025-03-26 Streamable HTTP Origin validation: reject Origin: null or malformed non-http(s) origins
+      const originHdr = request.headers.get("origin");
+      if (originHdr !== null) {
+        let validOrigin = false;
+        try {
+          const parsedOrigin = new URL(originHdr);
+          validOrigin = (parsedOrigin.protocol === "https:" || parsedOrigin.protocol === "http:") && parsedOrigin.origin === originHdr;
+        } catch {
+          validOrigin = false;
+        }
+        if (!validOrigin) {
+          return jsonResp(
+            { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid or forbidden Origin header." } },
+            403
+          );
+        }
+      }
+
+      const rawCt = request.headers.get("content-type") || "";
+      const mediaType = rawCt.split(";")[0].trim().toLowerCase();
+      if (rawCt && mediaType !== "application/json") {
         return jsonResp(
           { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Content-Type must be application/json" } },
           415
         );
       }
-      const accept = (request.headers.get("accept") || "*/*").toLowerCase();
-      if (!accept.includes("application/json") && !accept.includes("*/*")) {
+      const accept = request.headers.get("accept") || "";
+      if (accept && !acceptsJsonMediaType(accept)) {
         return jsonResp(
-          { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Accept header must include application/json or */*" } },
+          { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Accept header must include application/json, application/*, or */*" } },
           406
-        );
-      }
-      const protoHdr = request.headers.get("mcp-protocol-version");
-      if (protoHdr && !["2025-03-26", "2024-11-05"].includes(protoHdr.trim())) {
-        return jsonResp(
-          { jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version '${protoHdr}'` } },
-          400
         );
       }
 
       const parsedBody = await readBoundedJson(request, MAX_MCP_BODY_BYTES);
       if (!parsedBody.ok) {
         logAgentTelemetry(request, "/mcp", parsedBody.status, { mcpMethod: "parse_error" });
+        const rpcErrCode = parsedBody.status === 413 ? -32600 : -32700;
         return jsonResp(
-          { jsonrpc: "2.0", id: null, error: { code: -32700, message: parsedBody.message } },
+          { jsonrpc: "2.0", id: null, error: { code: rpcErrCode, message: parsedBody.message } },
           parsedBody.status
         );
       }
       const payload = parsedBody.data;
+      const protoHdr = request.headers.get("mcp-protocol-version");
+      const isInitializeReq = !Array.isArray(payload) && payload?.method === "initialize";
+      if (protoHdr && !isInitializeReq && !["2025-03-26", "2024-11-05"].includes(protoHdr.trim())) {
+        return jsonResp(
+          { jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version '${protoHdr}'` } },
+          400
+        );
+      }
+      const mcpExtraHeaders = { "mcp-protocol-version": "2025-03-26" };
       const batchState = { externalProbes: 0 };
 
       if (Array.isArray(payload)) {
@@ -1881,9 +2204,9 @@ export async function handleWorkerFetch(request, env = {}) {
         }
         logAgentTelemetry(request, "/mcp", responses.length === 0 ? 202 : 200, { mcpMethod: "batch", batchSize: payload.length });
         if (responses.length === 0) {
-          return new Response(null, { status: 202, headers: MCP_CORS_HEADERS });
+          return new Response(null, { status: 202, headers: { ...MCP_CORS_HEADERS, ...mcpExtraHeaders } });
         }
-        return jsonResp(responses, 200);
+        return jsonResp(responses, 200, mcpExtraHeaders);
       }
 
       const outcome = await handleJsonRpcMessage(payload, env, batchState);
@@ -1891,10 +2214,10 @@ export async function handleWorkerFetch(request, env = {}) {
       const mcpTool = mcpMethod === "tools/call" && typeof payload?.params?.name === "string" ? payload.params.name : undefined;
       if (outcome === null) {
         logAgentTelemetry(request, "/mcp", 202, { mcpMethod, ...(mcpTool ? { mcpTool } : {}) });
-        return new Response(null, { status: 202, headers: MCP_CORS_HEADERS });
+        return new Response(null, { status: 202, headers: { ...MCP_CORS_HEADERS, ...mcpExtraHeaders } });
       }
       logAgentTelemetry(request, "/mcp", outcome.httpStatus, { mcpMethod, ...(mcpTool ? { mcpTool } : {}) });
-      return jsonResp(outcome.payload, outcome.httpStatus);
+      return jsonResp(outcome.payload, outcome.httpStatus, mcpExtraHeaders);
     }
 
     return new Response("Method Not Allowed", {
@@ -1917,7 +2240,7 @@ export async function handleWorkerFetch(request, env = {}) {
         "content-type": "image/svg+xml; charset=utf-8",
         "cache-control": "public, max-age=300",
         "access-control-allow-origin": "*",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'"
+        "content-security-policy": "default-src 'none'; sandbox; frame-ancestors 'none'"
       }
     });
   }
@@ -2007,7 +2330,10 @@ export async function handleWorkerFetch(request, env = {}) {
       policySnapshotHash,
       issuedAt,
       expiresAt,
-      environment: "phase-a-public-sandbox"
+      environment: "phase-a-public-sandbox",
+      legalAuthority: false,
+      financialAuthority: false,
+      payoutEligible: false
     };
 
     const canonicalQuote = canonicalizeReceiptPayload(quotePayload);
@@ -2087,13 +2413,127 @@ export async function handleWorkerFetch(request, env = {}) {
       return jsonResp({ error: "INVALID_QUOTE_SIGNATURE", reason: quoteSigCheck.reason, detail: quoteSigCheck.message }, 403);
     }
 
-    // Re-verify live authoritative catalog policy snapshot hash (anti-bait-and-switch on live policy/royalty splits!)
+    // Compute live authoritative catalog policy snapshot hash (checked AFTER idempotency replay inside DO so committed replays survive catalog updates!)
     const liveAsset = SEED_CATALOG.find((a) => a.code === quote.assetCode && a.assetId === quote.assetId && a.policyId === quote.policyId);
-    if (!liveAsset) {
+    const unknownAssetOrPolicy = !liveAsset;
+    const livePolicySnapshotHash = liveAsset ? await computeCatalogPolicySnapshotHash(liveAsset, String(quote.territory || "US")) : null;
+    const policySnapshotMismatch =
+      !unknownAssetOrPolicy &&
+      (expectedHash !== quote.policySnapshotHash || quote.policySnapshotHash !== livePolicySnapshotHash);
+
+    const nowMs = Date.now();
+    const quoteExpMs = Date.parse(String(quote.expiresAt || ""));
+    const quoteExpired = !Number.isFinite(quoteExpMs) || quoteExpMs + 30_000 < nowMs;
+
+    // Structured hash key prevents ':' delimiter collision between tenantId & idempotencyKey!
+    const storeKey = await sha256Hex(JSON.stringify([rawTenant, "POST", "/api/demo/receipts", idempotencyKey]));
+    const bindingHash = await sha256Hex(
+      canonicalizeReceiptPayload({
+        tenantId: rawTenant,
+        quoteId: quote.quoteId,
+        policySnapshotHash: String(quote.policySnapshotHash || "")
+      })
+    );
+
+    const signer = await getLiveSandboxSigner(env);
+    let receiptId = null;
+    let receiptExpiresAtMs = nowMs + 10 * 60 * 1000;
+    let candidateResponseJson = null;
+
+    if (!unknownAssetOrPolicy && !policySnapshotMismatch && !quoteExpired) {
+      // Execute real BigInt Largest-Remainder clearing (never hardcode roundingDrift=0 without running clearing!)
+      const clearing = allocateLargestRemainder(quote.totalMinorUnits, liveAsset.lineageSplits);
+      receiptId = `rcpt-live-${crypto.randomUUID()}`;
+      const receiptPayload = {
+        artifactType: "USAGE_RECEIPT",
+        receiptVersion: "AIRIGHTX_USAGE_RECEIPT_V1",
+        receiptId,
+        quoteId: quote.quoteId,
+        idempotencyKey,
+        kid: signer.kid,
+        issuedAt: new Date(nowMs).toISOString(),
+        expiresAt: new Date(receiptExpiresAtMs).toISOString(),
+        issuer: "https://airightx.com",
+        operatorId: "op-airightx-phase-a-sandbox",
+        rightsHolderPartyId: liveAsset.rightsHolderPartyId,
+        audience: DEMO_AUDIENCE,
+        environment: "phase-a-public-sandbox",
+        tenantId: rawTenant,
+        buyerAgentId: quote.buyerAgentId || "sandbox-agent",
+        assetCode: liveAsset.code,
+        assetId: liveAsset.assetId,
+        policyId: liveAsset.policyId,
+        policyVersion: liveAsset.policyVersion,
+        territory: quote.territory,
+        callCount: quote.callCount,
+        currency: liveAsset.currency,
+        totalMinorUnits: clearing.debitMinorUnits,
+        platformFeeMinorUnits: 0,
+        policySnapshotHash: livePolicySnapshotHash,
+        lineageHops: clearing.allocations.length,
+        roundingDriftMinorUnits: clearing.roundingDriftMinorUnits,
+        legalAuthority: false,
+        financialAuthority: false,
+        payoutEligible: false
+      };
+
+      const canonical = canonicalizeReceiptPayload(receiptPayload);
+      const payloadSha256 = await sha256Hex(canonical);
+      const signature = await signDomainSeparatedEd25519(RECEIPT_SIGNING_DOMAIN, canonical, signer.privateKey);
+      const receipt = {
+        kid: signer.kid,
+        alg: "EdDSA",
+        payload: JSON.parse(canonical),
+        payloadSha256,
+        signature
+      };
+      const receiptHeader = encodeReceiptHeader(receipt);
+      const candidateResponseObj = {
+        signingMode: signer.signingMode,
+        durableLedgerMode: env && env.SANDBOX_LEDGER_DO ? "cloudflare-sqlite-durable-object" : "local-memory-test-store",
+        receipt,
+        receiptHeader,
+        clearingSummary: clearing,
+        unlockHint: "Retry GET https://airightx.com/api/demo/402-feed with header X-IAE-License-Receipt: <receiptHeader>",
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+      candidateResponseJson = JSON.stringify(candidateResponseObj, null, 2);
+    }
+
+    let commitRes;
+    try {
+      commitRes = await ledgerCommitOrReplay(env, {
+        storeKey,
+        tenantId: rawTenant,
+        quoteId: quote.quoteId,
+        idempotencyKey,
+        bindingHash,
+        quoteExpired,
+        policySnapshotMismatch,
+        unknownAssetOrPolicy,
+        quoteExpiresAtMs: Number.isFinite(quoteExpMs) ? quoteExpMs : null,
+        candidateReceiptId: receiptId,
+        candidateMaxCalls: quote.callCount,
+        candidateExpiresAtMs: receiptExpiresAtMs,
+        candidateResponseJson,
+        nowMs
+      });
+    } catch (err) {
+      logAgentTelemetry(request, "/api/demo/receipts", 503, { reason: "LEDGER_UNAVAILABLE" });
+      return jsonResp({ error: "LEDGER_UNAVAILABLE", message: "Durable ledger temporarily unavailable; retry with the same Idempotency-Key." }, 503);
+    }
+
+    if (commitRes.status === "IDEMPOTENCY_CONFLICT") {
+      logAgentTelemetry(request, "/api/demo/receipts", 409, { reason: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
+      return jsonResp(
+        { error: "IDEMPOTENCY_PAYLOAD_MISMATCH", message: "Idempotency-Key already bound to a different quoteId or policySnapshotHash." },
+        409
+      );
+    }
+    if (commitRes.status === "UNKNOWN_ASSET_OR_POLICY") {
       return jsonResp({ error: "UNKNOWN_ASSET_OR_POLICY", message: "Quote references an unknown or superseded asset/policy." }, 409);
     }
-    const livePolicySnapshotHash = await computeCatalogPolicySnapshotHash(liveAsset, String(quote.territory || "US"));
-    if (expectedHash !== quote.policySnapshotHash || quote.policySnapshotHash !== livePolicySnapshotHash) {
+    if (commitRes.status === "POLICY_SNAPSHOT_MISMATCH") {
       logAgentTelemetry(request, "/api/demo/receipts", 409, { reason: "POLICY_SNAPSHOT_MISMATCH" });
       return jsonResp(
         {
@@ -2102,102 +2542,6 @@ export async function handleWorkerFetch(request, env = {}) {
           expectedPolicySnapshotHash: expectedHash,
           livePolicySnapshotHash
         },
-        409
-      );
-    }
-
-    const nowMs = Date.now();
-    const quoteExpMs = Date.parse(String(quote.expiresAt || ""));
-    const quoteExpired = !Number.isFinite(quoteExpMs) || quoteExpMs + 30_000 < nowMs;
-
-    // Execute real BigInt Largest-Remainder clearing (never hardcode roundingDrift=0 without running clearing!)
-    const clearing = allocateLargestRemainder(quote.totalMinorUnits, liveAsset.lineageSplits);
-
-    const signer = await getLiveSandboxSigner(env);
-    const receiptId = `rcpt-live-${crypto.randomUUID()}`;
-    const receiptExpiresAtMs = nowMs + 10 * 60 * 1000;
-    const receiptPayload = {
-      artifactType: "USAGE_RECEIPT",
-      receiptVersion: "AIRIGHTX_USAGE_RECEIPT_V1",
-      receiptId,
-      quoteId: quote.quoteId,
-      idempotencyKey,
-      kid: signer.kid,
-      issuedAt: new Date(nowMs).toISOString(),
-      expiresAt: new Date(receiptExpiresAtMs).toISOString(),
-      issuer: "https://airightx.com",
-      operatorId: "op-airightx-phase-a-sandbox",
-      rightsHolderPartyId: liveAsset.rightsHolderPartyId,
-      audience: DEMO_AUDIENCE,
-      environment: "phase-a-public-sandbox",
-      tenantId: rawTenant,
-      buyerAgentId: quote.buyerAgentId || "sandbox-agent",
-      assetCode: liveAsset.code,
-      assetId: liveAsset.assetId,
-      policyId: liveAsset.policyId,
-      policyVersion: liveAsset.policyVersion,
-      territory: quote.territory,
-      callCount: quote.callCount,
-      currency: liveAsset.currency,
-      totalMinorUnits: clearing.debitMinorUnits,
-      platformFeeMinorUnits: 0,
-      policySnapshotHash: livePolicySnapshotHash,
-      lineageHops: clearing.allocations.length,
-      roundingDriftMinorUnits: clearing.roundingDriftMinorUnits,
-      legalAuthority: false,
-      financialAuthority: false,
-      payoutEligible: false
-    };
-
-    const canonical = canonicalizeReceiptPayload(receiptPayload);
-    const payloadSha256 = await sha256Hex(canonical);
-    const signature = await signDomainSeparatedEd25519(RECEIPT_SIGNING_DOMAIN, canonical, signer.privateKey);
-    const receipt = {
-      kid: signer.kid,
-      alg: "EdDSA",
-      payload: JSON.parse(canonical),
-      payloadSha256,
-      signature
-    };
-    const receiptHeader = encodeReceiptHeader(receipt);
-    const candidateResponseObj = {
-      signingMode: signer.signingMode,
-      durableLedgerMode: env && env.SANDBOX_LEDGER_DO ? "cloudflare-sqlite-durable-object" : "local-memory-test-store",
-      receipt,
-      receiptHeader,
-      clearingSummary: clearing,
-      unlockHint: "Retry GET https://airightx.com/api/demo/402-feed with header X-IAE-License-Receipt: <receiptHeader>",
-      authorityBoundary: PHASE_A_BOUNDARY
-    };
-
-    // Structured hash key prevents ':' delimiter collision between tenantId & idempotencyKey!
-    const storeKey = await sha256Hex(JSON.stringify([rawTenant, "POST", "/api/demo/receipts", idempotencyKey]));
-    const bindingHash = await sha256Hex(
-      canonicalizeReceiptPayload({
-        tenantId: rawTenant,
-        quoteId: quote.quoteId,
-        policySnapshotHash: livePolicySnapshotHash
-      })
-    );
-
-    const commitRes = await ledgerCommitOrReplay(env, {
-      storeKey,
-      tenantId: rawTenant,
-      quoteId: quote.quoteId,
-      idempotencyKey,
-      bindingHash,
-      quoteExpired,
-      candidateReceiptId: receiptId,
-      candidateMaxCalls: quote.callCount,
-      candidateExpiresAtMs: receiptExpiresAtMs,
-      candidateResponseJson: JSON.stringify(candidateResponseObj, null, 2),
-      nowMs
-    });
-
-    if (commitRes.status === "IDEMPOTENCY_CONFLICT") {
-      logAgentTelemetry(request, "/api/demo/receipts", 409, { reason: "IDEMPOTENCY_PAYLOAD_MISMATCH" });
-      return jsonResp(
-        { error: "IDEMPOTENCY_PAYLOAD_MISMATCH", message: "Idempotency-Key already bound to a different quoteId or policySnapshotHash." },
         409
       );
     }
@@ -2214,6 +2558,10 @@ export async function handleWorkerFetch(request, env = {}) {
         },
         409
       );
+    }
+    if (commitRes.status === "LEDGER_CAPACITY_EXCEEDED") {
+      logAgentTelemetry(request, "/api/demo/receipts", 429, { reason: "LEDGER_CAPACITY_EXCEEDED" });
+      return jsonResp({ error: "TENANT_LEDGER_CAPACITY_EXCEEDED", message: "Active sandbox ledger capacity reached for this tenant; wait for receipt TTL expiry." }, 429);
     }
 
     const replayed = commitRes.status === "REPLAY";
@@ -2273,11 +2621,17 @@ export async function handleWorkerFetch(request, env = {}) {
         );
         if (check.verified) {
           const tenantId = check.tenantId || "sandbox-tenant-default";
-          const quota = await ledgerConsumeQuota(env, {
-            tenantId,
-            receiptId: check.receiptId,
-            nowMs: Date.now()
-          });
+          let quota;
+          try {
+            quota = await ledgerConsumeQuota(env, {
+              tenantId,
+              receiptId: check.receiptId,
+              nowMs: Date.now()
+            });
+          } catch {
+            logAgentTelemetry(request, "/api/demo/402-feed", 503, { reason: "LEDGER_UNAVAILABLE" });
+            return jsonResp({ error: "LEDGER_UNAVAILABLE", message: "Quota ledger temporarily unavailable." }, 503);
+          }
           if (!quota.allowed) {
             rejection = {
               reason: quota.reason,
@@ -2318,6 +2672,7 @@ export async function handleWorkerFetch(request, env = {}) {
               },
               200,
               {
+                "x-airightx-mode": "enforce",
                 "x-iae-receipt-verified": "true",
                 "x-iae-verified-kid": check.kid,
                 "x-iae-verified-quote-id": String(check.quoteId || ""),
@@ -2346,19 +2701,39 @@ export async function handleWorkerFetch(request, env = {}) {
     return jsonResp({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET, OPTIONS" });
   }
 
-  // 4. Static asset pass-through (with zero-PII telemetry on machine-discovery files)
-  if (
+  // 4. Static asset pass-through (apply full security & CORS headers + log actual HTTP status!)
+  const isDiscoveryPath =
     url.pathname.startsWith("/.well-known/") ||
     url.pathname === "/llms.txt" ||
     url.pathname === "/llms-full.txt" ||
-    url.pathname === "/openapi.json"
-  ) {
-    logAgentTelemetry(request, url.pathname, 200);
+    url.pathname === "/openapi.json";
+  const assetRes = env && env.ASSETS
+    ? await env.ASSETS.fetch(request)
+    : new Response("Not Found", { status: 404, headers: SECURITY_HEADERS });
+  if (isDiscoveryPath) {
+    logAgentTelemetry(request, url.pathname, assetRes.status);
   }
-  if (env && env.ASSETS) {
-    return env.ASSETS.fetch(request);
+  const hardenedHeaders = new Headers(assetRes.headers);
+  const ctLower = (hardenedHeaders.get("content-type") || "").toLowerCase();
+  if (ctLower.includes("image/svg+xml")) {
+    hardenedHeaders.set("content-security-policy", "default-src 'none'; sandbox; frame-ancestors 'none'");
+  } else if (ctLower.includes("text/html") && !hardenedHeaders.has("content-security-policy")) {
+    hardenedHeaders.set(
+      "content-security-policy",
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self' https://airightx.com; font-src 'self' data:; form-action 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    );
   }
-  return new Response("Not Found", { status: 404, headers: SECURITY_HEADERS });
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    if (!hardenedHeaders.has(k)) hardenedHeaders.set(k, v);
+  }
+  if (isDiscoveryPath) {
+    hardenedHeaders.set("access-control-allow-origin", "*");
+  }
+  return new Response(assetRes.body, {
+    status: assetRes.status,
+    statusText: assetRes.statusText,
+    headers: hardenedHeaders
+  });
 }
 
 export default {

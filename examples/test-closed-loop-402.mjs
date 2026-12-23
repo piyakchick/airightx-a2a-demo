@@ -1,18 +1,71 @@
 /**
  * Zero-Skip Closed-Loop HTTP 402 -> Quote -> Ed25519 Receipt -> Quota-Metered HTTP 200 Suite
  *
- * Runs identically in `local` (real worker/app.js + persistent test key) and `live` (https://airightx.com
- * backed by Cloudflare SQLite Durable Objects) with ZERO skipped assertions in either mode!
+ * Runs identically in `local` (real worker/app.js + SQLite-backed SandboxLedgerRepository) and `live`
+ * (https://airightx.com backed by Cloudflare SQLite Durable Objects) with ZERO skipped assertions!
  */
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { encodeReceiptHeader } from "../packages/gate-402/index.mjs";
-import workerApp, { InMemoryTenantLedgerStore } from "../worker/app.js";
+import { DatabaseSync } from "node:sqlite";
+import { encodeReceiptHeader, verifyAirightxReceiptSignature } from "../packages/gate-402/index.mjs";
+import workerApp, { SandboxLedgerRepository } from "../worker/app.js";
 
 const mode = process.argv[2] === "live" ? "live" : "local";
 const BASE_URL = "https://airightx.com";
 
-// Local mode uses a real persistent Ed25519 private JWK + fresh InMemoryTenantLedgerStore
+function createLocalSqliteDoNamespace() {
+  const shards = new Map();
+  function getShard(name) {
+    if (!shards.has(name)) {
+      const db = new DatabaseSync(":memory:");
+      const sqlAdapter = {
+        exec(query, ...params) {
+          const trimmed = query.trim();
+          if (trimmed.includes(";") && params.length === 0) {
+            db.exec(trimmed);
+            return { toArray: () => [] };
+          }
+          const stmt = db.prepare(trimmed);
+          if (/^SELECT\b/iu.test(trimmed) || /\bRETURNING\b/iu.test(trimmed)) {
+            return { toArray: () => stmt.all(...params) };
+          }
+          stmt.run(...params);
+          return { toArray: () => [] };
+        }
+      };
+      const repo = new SandboxLedgerRepository(sqlAdapter);
+      repo.initSchema();
+      shards.set(name, { db, repo });
+    }
+    return shards.get(name);
+  }
+  return {
+    idFromName(name) { return name; },
+    get(id) {
+      const { db, repo } = getShard(id);
+      return {
+        async fetch(url, init) {
+          const parsed = new URL(url);
+          const body = JSON.parse(init.body);
+          let out;
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            if (parsed.pathname === "/commit-or-replay") out = repo.commitOrReplaySettlement(body);
+            else if (parsed.pathname === "/consume-quota") out = repo.consumeReceiptQuota(body);
+            else { db.exec("ROLLBACK"); return new Response("Not Found", { status: 404 }); }
+            db.exec("COMMIT");
+          } catch (err) {
+            db.exec("ROLLBACK");
+            throw err;
+          }
+          return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
+        }
+      };
+    }
+  };
+}
+
+// Local mode exercises the real SQLite SandboxLedgerRepository path + persistent Ed25519 key
 const localKeyPair = generateKeyPairSync("ed25519");
 const localPrivJwk = {
   ...localKeyPair.privateKey.export({ format: "jwk" }),
@@ -22,13 +75,13 @@ const localPrivJwk = {
 };
 const localEnv = {
   SANDBOX_ED25519_PRIVATE_JWK: JSON.stringify(localPrivJwk),
-  __localLedgerStore: new InMemoryTenantLedgerStore()
+  SANDBOX_LEDGER_DO: createLocalSqliteDoNamespace()
 };
 
 async function req(path, init = {}) {
   const url = `${BASE_URL}${path}`;
   if (mode === "live") {
-    return fetch(url, init);
+    return fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(10_000) });
   }
   return workerApp.fetch(new Request(url, init), localEnv);
 }
@@ -68,6 +121,7 @@ await check("03_golden_sample_cannot_unlock_live_feed", async () => {
   const sample = await (await req("/api/verify/sample")).json();
   const r = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": encodeReceiptHeader(sample) } });
   assert.equal(r.status, 402, "Public golden sample fixture MUST fail closed on /api/demo/402-feed!");
+  assert.ok(["SAMPLE_KEY_FORBIDDEN", "UNKNOWN_SIGNING_KEY"].includes(r.headers.get("x-iae-receipt-error")));
 });
 
 // 4. $0 asset substitution (A2A-HTTP402-MIDDLEWARE -> SEMI-HBM4-SUPPLY feed) MUST FAIL CLOSED 402!
@@ -195,7 +249,7 @@ await check("10_strict_idempotent_replay_true", async () => {
     })
   });
   assert.equal(r.status, 201);
-  assert.equal(r.headers.get("idempotent-replayed"), "true", "Idempotent replay MUST return Idempotent-Replayed: true!");
+  assert.equal(r.headers.get("idempotent-replayed"), "true");
   const replayObj = await r.json();
   assert.equal(replayObj.receipt.payload.receiptId, receiptResObj.receipt.payload.receiptId);
 });
@@ -261,6 +315,7 @@ await check("14_unlock_and_quota_exhaustion", async () => {
   const u1 = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": receiptResObj.receiptHeader } });
   assert.equal(u1.status, 200);
   assert.equal(u1.headers.get("x-iae-quota-remaining"), "1");
+  assert.equal(u1.headers.get("x-iae-verified-kid"), receiptResObj.receipt.kid);
 
   const u2 = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": receiptResObj.receiptHeader } });
   assert.equal(u2.status, 200);
@@ -271,7 +326,7 @@ await check("14_unlock_and_quota_exhaustion", async () => {
   assert.equal(u3.headers.get("x-iae-receipt-error"), "RECEIPT_QUOTA_EXHAUSTED");
 });
 
-// 15. Tampered receipt -> 402
+// 15. Tampered receipt -> 402 INVALID_ED25519_SIGNATURE
 await check("15_tampered_receipt_blocked_402", async () => {
   const tampered = {
     ...receiptResObj.receipt,
@@ -280,6 +335,7 @@ await check("15_tampered_receipt_blocked_402", async () => {
   };
   const r = await req("/api/demo/402-feed", { headers: { "x-iae-license-receipt": encodeReceiptHeader(tampered) } });
   assert.equal(r.status, 402);
+  assert.equal(r.headers.get("x-iae-receipt-error"), "INVALID_ED25519_SIGNATURE");
 });
 
 // 16. /api/demo/approve with spoofed X-Actor-Type: HUMAN_OWNER -> 403 HUMAN_APPROVAL_REQUIRED
@@ -291,8 +347,8 @@ await check("16_approve_spoof_blocked_403", async () => {
   assert.equal(b.spoofedActorHeaderIgnored, true);
 });
 
-// 17. /api/verify checks BOTH live receipt (trustedByAirightx: true) AND sample fixture
-await check("17_verify_live_and_sample", async () => {
+// 17. /api/verify checks BOTH live receipt (trustedByAirightx: true), sample fixture (trustedByAirightx: false), AND independent client-side JWKS check!
+await check("17_verify_live_sample_and_independent_jwks", async () => {
   const vLive = await (await req("/api/verify", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -306,10 +362,16 @@ await check("17_verify_live_and_sample", async () => {
   const vSample = await (await req("/api/verify", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ receipt: sample })
+    body: JSON.stringify({ receipt: sample, requireExpiry: false })
   })).json();
   assert.equal(vSample.verified, true);
   assert.equal(vSample.keyPurpose, "sample-only");
+  assert.equal(vSample.trustedByAirightx, false, "Sample-only fixture MUST report trustedByAirightx: false!");
+
+  // Independent client-side verification against /.well-known/jwks.json!
+  const jwks = await (await req("/.well-known/jwks.json")).json();
+  const independent = await verifyAirightxReceiptSignature(receiptResObj.receipt, jwks, { expectedAudience: "airightx.com" });
+  assert.equal(independent.verified, true, "Live receipt MUST verify independently against /.well-known/jwks.json!");
 });
 
 const passedCount = results.filter((r) => r.passed).length;

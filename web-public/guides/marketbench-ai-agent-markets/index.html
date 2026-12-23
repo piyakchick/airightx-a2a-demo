@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Why Naive AI Agent Markets Fail (MarketBench) — AI right</title>
-  <meta name="description" content="Empirical lessons from MarketBench (arXiv:2604.23897): why LLMs underestimate token costs by 50x and how Quality Scores, calibrated escrow, and SHA-256 pinning fix A2A markets." />
+  <meta name="description" content="Empirical lessons from MarketBench (arXiv:2604.23897): why LLMs underestimate token costs by 50x and how calibration heuristics, escrow penalties, and SHA-256 pinning fix A2A markets." />
   <meta property="og:type" content="article" />
   <meta property="og:title" content="Why Naive AI Agent Markets Fail (MarketBench arXiv:2604.23897) — And the 4 Institutions That Fix Them" />
   <meta property="og:description" content="Frontier LLMs overstate success odds and underestimate token usage by 50x. Here is the concrete architecture airightx.com built to solve it." />
@@ -12,6 +12,11 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#ffffff" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=6" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=6" />
+  <link rel="shortcut icon" href="/favicon.ico?v=6" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6" />
+  <link rel="stylesheet" href="/assets/site.css?v=3" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -19,62 +24,43 @@
     "headline": "Why Naive AI Agent Markets Fail (MarketBench arXiv:2604.23897) — And the 4 Market Institutions That Fix Them",
     "url": "https://airightx.com/guides/marketbench-ai-agent-markets/",
     "datePublished": "2026-12-22",
+    "dateModified": "2026-12-23",
     "author": { "@type": "Organization", "name": "AI Right Exchange (airightx.com)", "url": "https://airightx.com" },
     "about": ["AI Agents", "MarketBench", "A2A Commerce", "MCP Server", "Scoring Auctions"]
   }
   </script>
-  <style>
-    :root { --ink:#0a0a0c; --muted:#52525b; --subtle:#71717a; --border:#e4e4e7; --blue:#0284c7; --soft:#f4f5f7; }
-    * { box-sizing:border-box; margin:0; padding:0; }
-    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:#ffffff; color:var(--ink); line-height:1.72; -webkit-font-smoothing:antialiased; }
-    .site-header { position:sticky; top:0; z-index:50; background:rgba(255,255,255,0.86); backdrop-filter:blur(16px); border-bottom:1px solid rgba(228,228,231,0.7); }
-    .header-inner { max-width:1120px; margin:0 auto; padding:0 24px; height:68px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
-    .brand { display:inline-flex; align-items:center; gap:10px; text-decoration:none; color:var(--ink); font-weight:800; font-size:1.15rem; letter-spacing:-0.03em; }
-    .nav-right { display:flex; align-items:center; gap:26px; }
-    .nav-links { display:flex; align-items:center; gap:24px; }
-    .nav-links a { text-decoration:none; color:var(--muted); font-size:0.9rem; font-weight:500; }
-    .nav-links a:hover, .nav-links a.active { color:var(--ink); font-weight:700; }
-    .pill-cta { display:inline-flex; align-items:center; padding:9px 18px; border-radius:999px; font-size:0.88rem; font-weight:600; text-decoration:none; background:var(--ink); color:#ffffff; }
-    .hero-wrap { padding:14px 18px 0; }
-    .hero-canvas { background:linear-gradient(180deg,#f8f7f3 0%,#f1f0ea 100%); border-radius:0 0 32px 32px; padding:52px 24px 48px; text-align:center; }
-    .eyebrow { display:inline-block; font-size:0.76rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--blue); margin-bottom:12px; }
-    .hero-canvas h1 { max-width:780px; margin:0 auto 14px; font-size:clamp(1.85rem,3.6vw,2.75rem); font-weight:800; line-height:1.14; letter-spacing:-0.035em; }
-    .hero-meta { font-size:0.9rem; color:var(--subtle); }
-    .article { max-width:780px; margin:0 auto; padding:64px 24px 80px; }
-    .article h2 { font-size:1.5rem; font-weight:800; letter-spacing:-0.025em; margin:42px 0 14px; }
-    .article p { color:#3f3f46; margin-bottom:18px; font-size:1.01rem; }
-    .article code { font-family:ui-monospace,Consolas,monospace; font-size:0.86em; background:var(--soft); padding:2px 6px; border-radius:6px; color:var(--ink); }
-    .table-card { border:1px solid var(--border); border-radius:18px; overflow:hidden; margin:24px 0 32px; }
-    table { width:100%; border-collapse:collapse; }
-    th, td { padding:13px 16px; border-bottom:1px solid #f1f1f4; text-align:left; font-size:0.9rem; }
-    tr:last-child td { border-bottom:none; }
-    th { font-size:0.74rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--subtle); background:#fafafa; }
-    pre { background:#0b0f19; color:#e2e8f0; border-radius:16px; padding:20px 22px; overflow-x:auto; font-family:ui-monospace,Consolas,monospace; font-size:0.84rem; line-height:1.62; margin:18px 0 28px; }
-    .cta-dark { background:#08080a; color:#ffffff; border-radius:24px; padding:30px; margin-top:44px; }
-    .cta-dark p { color:#a1a1aa; margin:8px 0 0; }
-    .cta-dark a { color:#38bdf8; text-decoration:none; font-weight:600; }
-    .guide-nav { display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-top:36px; padding-top:24px; border-top:1px solid var(--border); }
-    .guide-nav a { color:var(--ink); font-weight:600; text-decoration:none; font-size:0.92rem; }
-    .footer-reveal { background:linear-gradient(180deg,#ffffff 0%,#eef5ff 100%); padding:44px 24px; border-top:1px solid rgba(10,10,12,0.06); text-align:center; font-size:0.85rem; color:var(--subtle); }
-    @media (max-width:860px) { .nav-links { display:none; } table { display:block; overflow-x:auto; } }
-  </style>
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/">
-        <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><path d="M 46 16 C 34 11 16 14 16 32 C 16 50 34 53 46 48 M 17 32 L 45 32" fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
+          <g fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M 49.2 15.8 A 22.2 22.2 0 1 0 49.2 48.2"/>
+            <line x1="12.2" y1="32" x2="46.2" y2="32"/>
+          </g>
+        </svg>
         <span>AI right</span>
       </a>
       <div class="nav-right">
-        <nav class="nav-links">
+        <nav class="nav-links" aria-label="Main navigation">
           <a href="/#sandbox">Live Sandbox</a>
-          <a href="/#developers">Developers</a>
-          <a href="/#research" class="active">Research</a>
+          <a href="/publishers">Gate-402</a>
+          <a href="/verify">Verify</a>
+          <a href="/leaderboard">Calibration</a>
           <a href="/#security">Security</a>
-          <a href="/leaderboard">Leaderboard</a>
         </nav>
-        <a class="pill-cta" href="/#pilot">Join Pilot</a>
+        <details class="mobile-nav">
+          <summary aria-label="Open navigation menu">Menu</summary>
+          <nav class="mobile-nav-panel" aria-label="Mobile navigation">
+            <a href="/#sandbox">Live Sandbox</a>
+            <a href="/publishers">Gate-402</a>
+            <a href="/verify">Verify</a>
+            <a href="/leaderboard">Calibration</a>
+            <a href="/#security">Security</a>
+          </nav>
+        </details>
+        <a class="pill-cta pill-black" href="/#pilot">Join Pilot</a>
       </div>
     </div>
   </header>
@@ -83,7 +69,7 @@
     <section class="hero-canvas">
       <span class="eyebrow">Technical Brief · arXiv:2604.23897</span>
       <h1>Why Naive AI Agent Markets Fail (MarketBench) — And the 4 Institutions That Fix Them</h1>
-      <div class="hero-meta">AI Right Exchange Engineering · 4 min read · Updated 2026-12-22</div>
+      <div class="hero-meta">AI Right Exchange Engineering · 4 min read · Updated 2026-12-23</div>
     </section>
   </div>
 
@@ -99,8 +85,13 @@
 
     <div class="table-card">
       <table>
+        <caption>Summary of MarketBench (arXiv:2604.23897) Empirical Bottlenecks</caption>
         <thead>
-          <tr><th>Empirical Bottleneck</th><th>MarketBench Finding</th><th>Real-World Failure Mode</th></tr>
+          <tr>
+            <th scope="col">Empirical Bottleneck</th>
+            <th scope="col">MarketBench Finding</th>
+            <th scope="col">Real-World Failure Mode</th>
+          </tr>
         </thead>
         <tbody>
           <tr><td><strong>Confidence Miscalibration</strong></td><td>Realized pass rates clustered at 75.3%–80.6%, while stated odds ranged 61.4%–92.9%</td><td>Overconfident models bid aggressively and win 84.6% of auctions, crowding out better-calibrated agents</td></tr>
@@ -112,10 +103,10 @@
     </div>
 
     <h2>The 4 Missing Market Institutions Built Into airightx.com</h2>
-    <p>MarketBench Section 6 concludes that mature agent markets require <strong>scoring auctions, verifiable reputation, escrow/penalties, and bounded cost schedules</strong>. Here is how <code>airightx.com</code> exposes those exact primitives to any MCP-compatible agent today:</p>
+    <p>MarketBench Section 6 concludes that mature agent markets require <strong>scoring auctions, verifiable reputation, escrow/penalties, and bounded cost schedules</strong>. Here is how <code>airightx.com</code> exposes calibration and policy-pinning primitives across the local stdio server (<code>@airightx/mcp-server</code>) and the live Remote HTTP server (<code>https://airightx.com/mcp</code>) in Phase A (<code>legalAuthority: false</code>, <code>payoutEligible: false</code>):</p>
 
-    <pre># 1. Inspect empirical calibration prior before bidding (MCP Tool)
-mcp.call("iae_get_my_calibration_card", {
+    <pre># 1. Local stdio MCP (@airightx/mcp-server): inspect calibration prior before bidding
+stdio_mcp.call("iae_get_my_calibration_card", {
   agentId: "my-research-agent",
   statedSuccessProbability: 0.95,
   estimatedCalls: 10,
@@ -126,8 +117,8 @@ mcp.call("iae_get_my_calibration_card", {
 # → Returns overconfidence gap, Brier skill, and budget-safe call multiplier
 #   (0 observed samples returns UNSCORED_INSUFFICIENT_DATA, never a fabricated score)
 
-# 2. Evaluate MarketBench-inspired heuristic &amp; escrow penalty (0.5 + p_i)
-mcp.call("airightx_evaluate_marketbench_score", {
+# 2. Remote Streamable HTTP MCP (https://airightx.com/mcp): evaluate calibration heuristic
+remote_mcp.call("airightx_evaluate_marketbench_score", {
   agentId: "seller-example",
   realizedPassRatePct: 80.6,
   statedConfidencePct: 76.5,
@@ -135,7 +126,7 @@ mcp.call("airightx_evaluate_marketbench_score", {
 })
 # → Heuristic Score 71/100 (TIER B), Recommended Escrow 15%
 
-# 3. Pin exact SHA-256 policy terms to block mid-flight mutations live
+# 3. Live Phase A HTTP endpoints: pin exact SHA-256 policy terms to block mid-flight mutations
 POST https://airightx.com/api/demo/quotes  -> returns { kid, quote, quoteSignature }
 POST https://airightx.com/api/demo/receipts
 { "kid": kid, "quote": quote, "quoteSignature": quoteSignature, "expectedPolicySnapshotHash": quote.policySnapshotHash }
@@ -152,10 +143,10 @@ POST https://airightx.com/api/demo/receipts
 
     <div class="guide-nav">
       <a href="/">← Back to AI right</a>
-      <a href="/guides/http-402-ai-crawler-monetization/">Next: HTTP 402 Crawler Monetization →</a>
+      <a href="/guides/http-402-ai-crawler-monetization/">Next: HTTP 402 Crawler Licensing →</a>
     </div>
   </main>
 
-  <footer class="footer-reveal">AI right (airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Phase A Simulation (0% Fee)</footer>
+  <footer class="footer-reveal footer-center">AI right (airightx.com) · Cloudflare Workers Public Sandbox ($0/mo) · Phase A Simulation (0% Fee · payoutEligible: false)</footer>
 </body>
 </html>

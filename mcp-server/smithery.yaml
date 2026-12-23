@@ -1,4 +1,4 @@
-# Smithery.ai / MCP Directory deployment manifest for @airightx/mcp-server (v0.2.3)
+# Smithery.ai / MCP Directory deployment manifest for @airightx/mcp-server (v0.2.4)
 startCommand:
   type: stdio
   configSchema:
@@ -16,13 +16,15 @@ startCommand:
         description: "Optional tenant workspace UUID"
       bearerToken:
         type: string
-        description: "Optional short-lived bearer token"
+        format: password
+        writeOnly: true
+        description: "Optional short-lived bearer token (secret; never echoed in outputs)"
       readOnly:
         type: boolean
         default: true
         description: "Lock mutation tools (defaults to true)"
   commandFunction: |-
-    (config) => ({
+    (config = {}) => ({
       command: "npx",
       args: ["-y", "@airightx/mcp-server"],
       env: {

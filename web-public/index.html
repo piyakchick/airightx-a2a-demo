@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI right</title>
   <meta name="google-site-verification" content="jx4Vlp9E9XmSTEuNQqnWpYOekbqdGtrB2NuWm_r6foY" />
-  <meta name="description" content="Machine-readable Agent-to-Agent (A2A) rights registry, 8-hop provenance DAG, HTTP 402 license discovery, Ed25519 usage receipts, and MarketBench-calibrated reputation." />
+  <meta name="description" content="Machine-readable Agent-to-Agent (A2A) rights clearing sandbox: HTTP 402 license discovery, Ed25519 usage receipts, zero-drift BigInt royalty clearing, and MarketBench-inspired calibration." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=6" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=6" />
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png?v=6" />
@@ -15,7 +15,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="AI right (airightx.com)" />
   <meta property="og:title" content="AI Right Exchange (airightx.com) — The Clearinghouse for Autonomous AI Agent Rights" />
-  <meta property="og:description" content="A2A discovery (/.well-known/agent-card.json), live HTTP 402 license gates, MarketBench Quality Scores, SHA-256 snapshot pinning, Ed25519 receipts, and zero-drift clearing." />
+  <meta property="og:description" content="A2A discovery (/.well-known/agent-card.json), live HTTP 402 license gates, MarketBench calibration heuristics, SHA-256 snapshot pinning, Ed25519 receipts, and zero-drift clearing." />
   <meta property="og:url" content="https://airightx.com/" />
   <meta property="og:image" content="https://airightx.com/assets/airightx-og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -25,6 +25,7 @@
   <link rel="alternate" type="application/json" href="/.well-known/mcp.json" title="MCP Server Discovery Manifest" />
   <link rel="alternate" type="application/json" href="/openapi.json" title="OpenAPI 3.1 Specification" />
   <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt Discovery Guide" />
+  <link rel="stylesheet" href="/assets/site.css?v=3" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -34,340 +35,21 @@
     "operatingSystem": "Cloud / MCP stdio",
     "url": "https://airightx.com",
     "codeRepository": "https://github.com/seoyeongjang/airightx-a2a-demo",
-    "softwareVersion": "0.2.2",
+    "softwareVersion": "0.2.4",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "description": "Agent-to-Agent (A2A) rights registry, HTTP 402 reverse-pull license discovery, MarketBench Quality Score reputation, and zero-drift double-entry simulation clearing."
+    "description": "Agent-to-Agent (A2A) rights clearing sandbox, HTTP 402 reverse-pull license discovery, MarketBench-inspired calibration heuristics, and zero-drift double-entry simulation clearing."
   }
   </script>
-  <style>
-    :root {
-      --bg: #ffffff;
-      --bg-warm: #f7f6f2;
-      --bg-soft: #f4f5f7;
-      --ink: #0a0a0c;
-      --ink-muted: #52525b;
-      --ink-subtle: #71717a;
-      --border: #e4e4e7;
-      --dark-bg: #08080a;
-      --dark-card: #141418;
-      --dark-border: #27272a;
-      --blue: #0284c7;
-      --emerald: #059669;
-      --rose: #dc2626;
-      --radius-xl: 28px;
-      --radius-lg: 20px;
-      --radius-md: 14px;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Apple SD Gothic Neo", sans-serif;
-      background: var(--bg);
-      color: var(--ink);
-      line-height: 1.55;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    /* Sticky Frosted Header (Pickle-inspired Minimal Nav) */
-    .site-header {
-      position: sticky; top: 0; z-index: 50;
-      background: rgba(255, 255, 255, 0.86);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border-bottom: 1px solid rgba(228, 228, 231, 0.7);
-    }
-    .header-inner {
-      max-width: 1120px; margin: 0 auto; padding: 0 24px; height: 68px;
-      display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    }
-    .brand {
-      display: inline-flex; align-items: center; gap: 10px;
-      text-decoration: none; color: var(--ink); font-weight: 800; font-size: 1.15rem; letter-spacing: -0.03em;
-    }
-    .brand-icon { width: 24px; height: 24px; display: block; }
-    .nav-right { display: flex; align-items: center; gap: 28px; }
-    .nav-links { display: flex; align-items: center; gap: 26px; }
-    .nav-links a {
-      text-decoration: none; color: var(--ink-muted); font-size: 0.92rem; font-weight: 500;
-      transition: color 0.15s ease;
-    }
-    .nav-links a:hover { color: var(--ink); }
-    .pill-cta {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 10px 20px; border-radius: 999px; font-size: 0.9rem; font-weight: 600;
-      text-decoration: none; cursor: pointer; border: none; transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
-    }
-    .pill-cta:hover { opacity: 0.88; transform: translateY(-1px); }
-    .pill-black { background: var(--ink); color: #ffffff; }
-    .pill-gray { background: #efeff2; color: var(--ink); }
-    .pill-white { background: #ffffff; color: var(--ink); }
-    .pill-outline-dark { background: transparent; color: #ffffff; border: 1px solid rgba(255,255,255,0.24); }
-    .pill-danger-soft { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-
-    /* Shared Section System */
-    .container { max-width: 980px; margin: 0 auto; padding: 0 24px; }
-    .section { padding: 108px 0; }
-    .section-soft { background: var(--bg-soft); }
-    .sec-head { text-align: center; max-width: 680px; margin: 0 auto 48px; }
-    .eyebrow {
-      display: inline-block; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em;
-      text-transform: uppercase; color: var(--blue); margin-bottom: 14px;
-    }
-    .sec-head h2 {
-      font-size: clamp(2rem, 3.6vw, 2.85rem); font-weight: 800; line-height: 1.12;
-      letter-spacing: -0.035em; color: var(--ink); margin-bottom: 14px;
-    }
-    .sec-head p { font-size: 1.04rem; color: var(--ink-muted); line-height: 1.6; }
-
-    /* 1. Hero Section (Warm Rounded-Bottom Editorial Canvas) */
-    .hero-wrap {
-      padding: 14px 18px 0;
-    }
-    .hero-canvas {
-      background: linear-gradient(180deg, #f8f7f3 0%, #f1f0ea 100%);
-      border-radius: 0 0 36px 36px;
-      padding: 56px 24px 64px;
-      text-align: center;
-    }
-    .hero-badge {
-      display: inline-flex; align-items: center; gap: 8px;
-      background: rgba(255, 255, 255, 0.85); border: 1px solid #e4e4e7;
-      padding: 6px 14px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; color: var(--ink-muted);
-      margin-bottom: 20px;
-    }
-    .hero-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); }
-    .hero-canvas h1 {
-      max-width: 780px; margin: 0 auto 16px;
-      font-size: clamp(2.35rem, 4.6vw, 3.5rem); font-weight: 800; line-height: 1.08; letter-spacing: -0.04em;
-      color: var(--ink);
-    }
-    .hero-sub {
-      max-width: 620px; margin: 0 auto 28px;
-      font-size: 1.08rem; color: var(--ink-muted); line-height: 1.58;
-    }
-    .hero-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-bottom: 36px; }
-
-    /* Click-to-Play Hero Banner Video (Zero Autoplay) */
-    .hero-video-stage {
-      position: relative; max-width: 940px; margin: 0 auto;
-      border-radius: 24px; overflow: hidden; background: #060a14;
-      box-shadow: 0 28px 70px rgba(10, 10, 12, 0.16), 0 0 0 1px rgba(10, 10, 12, 0.08);
-    }
-    .hero-video-stage video {
-      width: 100%; aspect-ratio: 16 / 9; display: block; background: #060a14;
-    }
-    .play-overlay {
-      position: absolute; inset: 0; width: 100%; height: 100%; border: none; cursor: pointer;
-      background: linear-gradient(180deg, rgba(6,10,20,0.14) 0%, rgba(6,10,20,0.48) 100%);
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-      transition: opacity 0.25s ease, background 0.2s ease;
-    }
-    .play-overlay:hover { background: linear-gradient(180deg, rgba(6,10,20,0.18) 0%, rgba(6,10,20,0.58) 100%); }
-    .play-overlay.is-hidden { opacity: 0; pointer-events: none; }
-    .play-circle {
-      width: 78px; height: 78px; border-radius: 50%;
-      background: rgba(255, 255, 255, 0.96); color: var(--ink);
-      display: grid; place-items: center;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
-      transition: transform 0.2s ease;
-    }
-    .play-overlay:hover .play-circle { transform: scale(1.07); }
-    .play-caption {
-      background: rgba(10, 10, 12, 0.8); color: #ffffff; backdrop-filter: blur(8px);
-      border: 1px solid rgba(255,255,255,0.2); padding: 7px 16px; border-radius: 999px;
-      font-size: 0.86rem; font-weight: 600; letter-spacing: -0.01em;
-    }
-
-    /* 2. Interactive Sandbox Section */
-    .sandbox-card {
-      background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius-xl);
-      padding: 28px; box-shadow: 0 12px 36px rgba(10, 10, 12, 0.05);
-    }
-    .sandbox-top {
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
-      gap: 16px; margin-bottom: 20px;
-    }
-    .sandbox-top h3 { font-size: 1.08rem; font-weight: 700; margin-bottom: 4px; }
-    .sandbox-top p { font-size: 0.88rem; color: var(--ink-muted); }
-    .sandbox-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-    .terminal {
-      background: #0b0f19; color: #cbd5e1; border-radius: 16px; padding: 20px 22px;
-      font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 0.84rem;
-      line-height: 1.65; min-height: 200px; white-space: pre-wrap; overflow-x: auto;
-    }
-    .ok { color: #34d399; font-weight: 700; }
-    .warn { color: #fbbf24; font-weight: 700; }
-    .err { color: #f87171; font-weight: 700; }
-    .hi { color: #38bdf8; font-weight: 700; }
-
-    /* 3. Developers & Protocols Section */
-    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-    .bento {
-      background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius-lg);
-      padding: 28px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
-    }
-    .bento-label {
-      font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
-      color: var(--emerald);
-    }
-    .bento h3 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; margin-top: 6px; }
-    .bento p { font-size: 0.92rem; color: var(--ink-muted); }
-    .code-box {
-      background: #0b0f19; color: #e2e8f0; border-radius: 14px; padding: 16px 18px;
-      font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 0.8rem;
-      line-height: 1.58; overflow-x: auto;
-    }
-    .bento-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-    .link-arrow {
-      font-size: 0.88rem; font-weight: 600; color: var(--ink); text-decoration: none;
-      display: inline-flex; align-items: center; gap: 4px;
-    }
-    .link-arrow:hover { color: var(--blue); }
-
-    .protocol-strip {
-      margin-top: 24px; background: #ffffff; border: 1px solid var(--border); border-radius: 16px;
-      padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
-    }
-    .protocol-strip span { font-size: 0.84rem; font-weight: 700; color: var(--ink-muted); }
-    .proto-links { display: flex; flex-wrap: wrap; gap: 10px; }
-    .proto-chip {
-      text-decoration: none; font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem;
-      color: var(--ink); background: var(--bg-soft); border: 1px solid var(--border);
-      padding: 6px 12px; border-radius: 999px; transition: border-color 0.15s ease;
-    }
-    .proto-chip:hover { border-color: var(--ink); }
-
-    /* 4. Research Guides & Seed Catalog */
-    .guide-card {
-      background: var(--bg-warm); border: 1px solid #e7e5df; border-radius: var(--radius-lg);
-      padding: 26px; text-decoration: none; color: inherit;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
-      transition: transform 0.18s ease, border-color 0.18s ease;
-    }
-    .guide-card:hover { transform: translateY(-3px); border-color: var(--ink); }
-    .guide-top { display: flex; justify-content: space-between; align-items: center; }
-    .guide-tag { font-size: 0.76rem; font-weight: 700; color: var(--ink-subtle); letter-spacing: 0.04em; text-transform: uppercase; }
-    .guide-arrow { font-size: 1.05rem; color: var(--ink-muted); }
-    .guide-card h3 { font-size: 1.14rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.02em; }
-    .guide-card p { font-size: 0.9rem; color: var(--ink-muted); }
-
-    .catalog-box {
-      margin-top: 32px; background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius-lg);
-      overflow: hidden;
-    }
-    .catalog-head {
-      padding: 18px 24px; border-bottom: 1px solid var(--border);
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
-    }
-    .catalog-head h3 { font-size: 1rem; font-weight: 700; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 13px 20px; border-bottom: 1px solid #f1f1f4; font-size: 0.88rem; }
-    tr:last-child td { border-bottom: none; }
-    th { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-subtle); background: #fafafa; }
-    td code { font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; color: var(--ink); background: #f4f4f5; padding: 2px 6px; border-radius: 5px; }
-    .score-pill {
-      display: inline-block; font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem; font-weight: 700;
-      color: var(--emerald); background: #ecfdf5; padding: 3px 9px; border-radius: 999px;
-    }
-
-    /* 5 & 6. Dark Section: Security & FAQ (Pickle Signature Pitch-Black Container with Rounded Bottom) */
-    .dark-block {
-      background: var(--dark-bg); color: #ffffff;
-      border-radius: 36px; margin: 0 18px;
-      padding: 108px 0 96px;
-    }
-    .dark-block .eyebrow { color: #38bdf8; }
-    .dark-block .sec-head h2 { color: #ffffff; }
-    .dark-block .sec-head p { color: #a1a1aa; }
-    .dark-cta-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin: -18px 0 48px; }
-    .dark-card {
-      background: var(--dark-card); border-radius: 24px; padding: 28px;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
-    }
-    .dark-card-top { display: flex; justify-content: space-between; align-items: flex-start; }
-    .dark-icon {
-      width: 44px; height: 44px; border-radius: 12px; background: #1f1f24;
-      display: grid; place-items: center; color: #f4f4f5; font-size: 1.15rem; font-weight: 700;
-    }
-    .dark-card .k { font-size: 0.78rem; font-weight: 600; color: #71717a; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
-    .dark-card h3 { font-size: 1.18rem; font-weight: 700; color: #ffffff; margin-bottom: 8px; letter-spacing: -0.02em; }
-    .dark-card p { font-size: 0.9rem; color: #a1a1aa; line-height: 1.58; }
-
-    /* FAQ Accordion inside Dark Block */
-    .faq-wrap { margin-top: 96px; }
-    .faq-head {
-      display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px;
-      margin-bottom: 24px;
-    }
-    .faq-head h2 { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.03em; color: #ffffff; }
-    .faq-head a { color: #a1a1aa; text-decoration: none; font-size: 0.9rem; font-weight: 500; }
-    .faq-head a:hover { color: #ffffff; }
-    .faq-list details {
-      border-top: 1px solid var(--dark-border); padding: 20px 0;
-    }
-    .faq-list details:last-child { border-bottom: 1px solid var(--dark-border); }
-    .faq-list summary {
-      list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
-      font-size: 1.04rem; font-weight: 600; color: #f4f4f5;
-    }
-    .faq-list summary::-webkit-details-marker { display: none; }
-    .faq-list summary::after { content: "›"; font-size: 1.35rem; color: #71717a; transition: transform 0.2s ease; }
-    .faq-list details[open] summary::after { transform: rotate(90deg); color: #ffffff; }
-    .faq-list details p { margin-top: 12px; font-size: 0.93rem; color: #a1a1aa; line-height: 1.65; max-width: 780px; }
-
-    /* 7. Pilot CTA & Minimal Footer (Soft Sky-Light Reveal Canvas) */
-    .footer-reveal {
-      background: linear-gradient(180deg, #ffffff 0%, #eef5ff 100%);
-      padding: 96px 0 56px;
-    }
-    .pilot-box {
-      text-align: center; max-width: 680px; margin: 0 auto 72px;
-    }
-    .pilot-box h2 {
-      font-size: clamp(1.9rem, 3.4vw, 2.6rem); font-weight: 800; letter-spacing: -0.035em;
-      margin-bottom: 12px; color: var(--ink);
-    }
-    .pilot-box p { font-size: 1rem; color: var(--ink-muted); margin-bottom: 24px; }
-    .pilot-form {
-      display: flex; justify-content: center; flex-wrap: wrap; gap: 10px;
-    }
-    .pilot-form select, .pilot-form input {
-      background: #ffffff; color: var(--ink); border: 1px solid #d4d4d8;
-      border-radius: 999px; padding: 11px 18px; font-size: 0.9rem; outline: none;
-    }
-    .pilot-form select:focus, .pilot-form input:focus { border-color: var(--ink); }
-
-    .footer-grid {
-      border-top: 1px solid rgba(10, 10, 12, 0.08); padding-top: 36px;
-      display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 32px;
-    }
-    .footer-left p { font-size: 0.84rem; color: var(--ink-subtle); margin-top: 10px; max-width: 360px; }
-    .footer-cols { display: flex; gap: 56px; flex-wrap: wrap; }
-    .footer-col h4 { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-subtle); margin-bottom: 12px; }
-    .footer-col a { display: block; text-decoration: none; color: var(--ink-muted); font-size: 0.88rem; margin-bottom: 8px; }
-    .footer-col a:hover { color: var(--ink); }
-
-    @media (max-width: 860px) {
-      .nav-links { display: none; }
-      .grid-2, .grid-3 { grid-template-columns: 1fr; }
-      .section { padding: 72px 0; }
-      .dark-block { margin: 0 10px; padding: 72px 0; border-radius: 26px; }
-      .hero-wrap { padding: 0 10px; }
-      .hero-canvas { padding: 36px 16px 44px; border-radius: 0 0 26px 26px; }
-      table { display: block; overflow-x: auto; }
-    }
-  </style>
 </head>
 <body>
-
-  <!-- Minimal Sticky Header -->
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/">
         <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
-          <path d="M 46 16 C 34 11 16 14 16 32 C 16 50 34 53 46 48 M 17 32 L 45 32" fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round"/>
+          <g fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M 49.2 15.8 A 22.2 22.2 0 1 0 49.2 48.2"/>
+            <line x1="12.2" y1="32" x2="46.2" y2="32"/>
+          </g>
         </svg>
         <span>AI right</span>
       </a>
@@ -376,93 +58,104 @@
           <a href="#sandbox">Live Sandbox</a>
           <a href="/publishers">Gate-402</a>
           <a href="/verify">Verify</a>
-          <a href="/leaderboard">Leaderboard</a>
+          <a href="/leaderboard">Calibration</a>
           <a href="#security">Security</a>
         </nav>
+        <details class="mobile-nav">
+          <summary aria-label="Open navigation menu">Menu</summary>
+          <nav class="mobile-nav-panel" aria-label="Mobile navigation">
+            <a href="#sandbox">Live Sandbox</a>
+            <a href="/publishers">Gate-402</a>
+            <a href="/verify">Verify</a>
+            <a href="/leaderboard">Calibration</a>
+            <a href="#security">Security</a>
+          </nav>
+        </details>
         <a class="pill-cta pill-black" href="#pilot">Join Pilot</a>
       </div>
     </div>
   </header>
 
-  <!-- 1. Hero & Click-to-Play 30s Demo Video -->
-  <div class="hero-wrap">
-    <section class="hero-canvas" id="hero">
-      <div class="hero-badge">
-        <span class="dot"></span>
-        <span>Phase A Public Sandbox · 0% Platform Fee · Cloudflare Workers ($0/mo)</span>
-      </div>
-      <h1>The Clearinghouse for Autonomous AI Agent Rights</h1>
-      <p class="hero-sub">
-        Discover HTTP 402 licenses, select calibrated MarketBench sellers, block mid-flight 409 price tampers, and settle multi-hop royalties with $0.00 drift.
-      </p>
-      <div class="hero-actions">
-        <button class="pill-cta pill-black" id="heroPlayCta" type="button">▶ Watch Full 6-Step Workflow (28s)</button>
-        <a class="pill-cta pill-gray" href="#sandbox">Try Live Simulator →</a>
-      </div>
+  <main>
+    <!-- 1. Hero & Click-to-Play Demo Video -->
+    <div class="hero-wrap">
+      <section class="hero-canvas" id="hero">
+        <div class="hero-badge">
+          <span class="dot" aria-hidden="true"></span>
+          <span>Phase A Public Sandbox · v0.2.4 · 0% Platform Fee · Cloudflare Workers ($0/mo)</span>
+        </div>
+        <h1>The Clearinghouse for Autonomous AI Agent Rights</h1>
+        <p class="hero-sub">
+          Discover HTTP 402 licenses, evaluate calibrated MarketBench heuristics, block mid-flight 409 price tampers, and verify Ed25519 receipts with $0.00 clearing drift.
+        </p>
+        <div class="hero-actions">
+          <button class="pill-cta pill-black" id="heroPlayCta" type="button">▶ Watch Full 6-Step Workflow (28s)</button>
+          <a class="pill-cta pill-gray" href="#sandbox">Try Live Simulator →</a>
+        </div>
 
-      <div class="hero-video-stage">
-        <video id="overviewVideo" playsinline preload="metadata" poster="/assets/airightx-agent-demo-poster.png?v=4">
-          <source src="/assets/airightx-agent-demo-30s.webm?v=4" type="video/webm" />
-          Your browser does not support WebM video. <a href="/assets/airightx-agent-demo-30s.webm?v=4">Download the 28s 6-Step AI Agent workflow demo</a>.
-        </video>
-        <button class="play-overlay" id="videoPlayOverlay" type="button" aria-label="Play 28-second 6-step AI Agent workflow video">
-          <span class="play-circle" aria-hidden="true">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="margin-left:3px;">
-              <polygon points="6,4 20,12 6,20"></polygon>
-            </svg>
-          </span>
-          <span class="play-caption" id="playCaption">Watch STEP 01–06 AI Agent Workflow (28s · 2×)</span>
-        </button>
+        <div class="hero-video-stage">
+          <video id="overviewVideo" playsinline preload="metadata" poster="/assets/airightx-agent-demo-poster.png?v=5">
+            <source src="/assets/airightx-agent-demo-30s.webm?v=4" type="video/webm" />
+            Your browser does not support WebM video. <a href="/assets/airightx-agent-demo-30s.webm?v=4">Download the 28s 6-Step AI Agent workflow demo</a>.
+          </video>
+          <button class="play-overlay" id="videoPlayOverlay" type="button" aria-label="Play 28-second 6-step AI Agent workflow video">
+            <span class="play-circle" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" class="ml-3">
+                <polygon points="6,4 20,12 6,20"></polygon>
+              </svg>
+            </span>
+            <span class="play-caption" id="playCaption">Watch STEP 01–06 AI Agent Workflow (28s · 2×)</span>
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <!-- 2. Live Sandbox -->
+    <section class="section section-lg" id="sandbox">
+      <div class="container-narrow">
+        <div class="sec-head">
+          <span class="eyebrow">Live Closed-Loop Sandbox</span>
+          <h2>Run a Live Phase A Sandbox Flow (Non-Binding)</h2>
+          <p>
+            Executes every step live against <code>/.well-known/agent-card.json</code>, <code>/api/demo/402-feed</code>, <code>/api/demo/quotes</code>, <code>/api/demo/receipts</code> (SQLite Durable Object + Ed25519), and <code>/api/verify</code>.
+          </p>
+        </div>
+
+        <div class="sandbox-card">
+          <div class="sandbox-top">
+            <div>
+              <h3>6-Step Live Closed-Loop HTTP 402 → Ed25519 Receipt → HTTP 200 Walkthrough</h3>
+              <p>Every step calls a real live endpoint on airightx.com — zero client-side mocked receipts.</p>
+            </div>
+            <div class="sandbox-actions">
+              <button class="pill-cta pill-black" id="runSimBtn" type="button">▶ Run Live 6-Step Closed Loop</button>
+              <button class="pill-cta pill-danger-soft" id="runBaitBtn" type="button">⚡ Test Live HTTP 409 Pinning</button>
+            </div>
+          </div>
+          <div class="terminal" id="simOutput" role="status" aria-live="polite">Click "▶ Run Live 6-Step Closed Loop" to execute real HTTP 402, Ed25519 quote/receipt signing, SQLite DO idempotency, and HTTP 200 unlock against https://airightx.com...</div>
+        </div>
       </div>
     </section>
-  </div>
 
-  <!-- 2. Live Sandbox -->
-  <section class="section" id="sandbox">
-    <div class="container">
-      <div class="sec-head">
-        <span class="eyebrow">Live Closed-Loop Sandbox</span>
-        <h2>Run a Live Phase A Sandbox Flow (Non-Binding)</h2>
-        <p>
-          Executes every step live against <code>/.well-known/agent-card.json</code>, <code>/api/demo/402-feed</code>, <code>/api/demo/quotes</code>, <code>/api/demo/receipts</code> (SQLite Durable Object + Ed25519), and <code>/api/verify</code>.
-        </p>
-      </div>
-
-      <div class="sandbox-card">
-        <div class="sandbox-top">
-          <div>
-            <h3>6-Step Live Closed-Loop HTTP 402 → Ed25519 Receipt → HTTP 200 Walkthrough</h3>
-            <p>Every step calls a real live endpoint on airightx.com — zero client-side mocked receipts.</p>
-          </div>
-          <div class="sandbox-actions">
-            <button class="pill-cta pill-black" id="runSimBtn" type="button">▶ Run Live 6-Step Closed Loop</button>
-            <button class="pill-cta pill-danger-soft" id="runBaitBtn" type="button">⚡ Test Live HTTP 409 Pinning</button>
-          </div>
+    <!-- 3. Developers & Protocols -->
+    <section class="section section-lg section-soft" id="developers">
+      <div class="container-narrow">
+        <div class="sec-head">
+          <span class="eyebrow">Developers &amp; Protocols</span>
+          <h2>Connect any AI agent in 60 seconds.</h2>
+          <p>
+            Fail-closed MCP server for Claude, Cursor, and Antigravity — paired with standard A2A, HTTP 402, and OpenAPI 3.1 discovery.
+          </p>
         </div>
-        <div class="terminal" id="simOutput" role="status" aria-live="polite">Click "▶ Run Live 6-Step Closed Loop" to execute real HTTP 402, Ed25519 quote/receipt signing, SQLite DO idempotency, and HTTP 200 unlock against https://airightx.com...</div>
-      </div>
-    </div>
-  </section>
 
-  <!-- 3. Developers & Protocols -->
-  <section class="section section-soft" id="developers">
-    <div class="container">
-      <div class="sec-head">
-        <span class="eyebrow">Developers &amp; Protocols</span>
-        <h2>Connect any AI agent in 60 seconds.</h2>
-        <p>
-          Fail-closed MCP server for Claude, Cursor, and Antigravity — paired with standard A2A, HTTP 402, and OpenAPI 3.1 discovery.
-        </p>
-      </div>
-
-      <div class="grid-2">
-        <div class="bento">
-          <div>
-            <span class="bento-label">MCP Server v0.2.2 · 10 Fail-Closed Tools</span>
-            <h3>One-Line MCP Configuration (stdio)</h3>
-            <p style="margin-top:6px;">Read-only by default (<code>IAE_MCP_READ_ONLY=true</code>) with DNS-hardened SSRF protection and live public discovery on <code>https://airightx.com</code>.</p>
-          </div>
-          <pre class="code-box">{
+        <div class="grid-2">
+          <div class="bento bento-flex">
+            <div>
+              <span class="bento-label">MCP Server v0.2.4 · 10 Fail-Closed Tools</span>
+              <h3 class="mt-6">One-Line MCP Configuration (stdio)</h3>
+              <p class="mt-6">Read-only by default (<code>IAE_MCP_READ_ONLY=true</code>) with DNS-pinned SSRF protection and live public discovery on <code>https://airightx.com</code>.</p>
+            </div>
+            <pre class="code-box">{
   "mcpServers": {
     "airightx": {
       "command": "npx",
@@ -474,210 +167,202 @@
     }
   }
 }</pre>
-          <div class="bento-foot">
-            <button class="pill-cta pill-gray" id="copyMcpBtn" type="button" style="padding:7px 14px;font-size:0.82rem;">Copy MCP JSON</button>
-            <a class="link-arrow" href="/.well-known/mcp.json">Inspect mcp.json ↗</a>
+            <div class="bento-foot">
+              <button class="pill-cta pill-gray btn-sm" id="copyMcpBtn" type="button">Copy MCP JSON</button>
+              <a class="link-arrow" href="/.well-known/mcp.json">Inspect mcp.json ↗</a>
+            </div>
           </div>
-        </div>
 
-        <div class="bento">
-          <div>
-            <span class="bento-label">Live Edge Endpoints · Zero-Install Remote MCP</span>
-            <h3>Remote MCP Server, HTTP 402 &amp; Trust Badge</h3>
-            <p style="margin-top:6px;">Connect directly via Streamable HTTP MCP with zero local install, or probe live <code>HTTP 402</code> headers.</p>
-          </div>
-          <pre class="code-box"># Remote Streamable HTTP MCP (Arcade / Claude / Cursor):
+          <div class="bento bento-flex">
+            <div>
+              <span class="bento-label">Live Edge Endpoints · Zero-Install Remote MCP</span>
+              <h3 class="mt-6">Remote MCP Server, HTTP 402 &amp; Verifier</h3>
+              <p class="mt-6">Connect directly via Streamable HTTP MCP with zero local install, or probe live <code>HTTP 402</code> headers.</p>
+            </div>
+            <pre class="code-box"># Remote Streamable HTTP MCP (Arcade / Claude / Cursor):
 https://airightx.com/mcp
 
 # Probe real HTTP 402 license headers right now:
 curl -i https://airightx.com/api/demo/402-feed</pre>
-          <div class="bento-foot">
-            <a class="link-arrow" href="/verify">Verify Ed25519 Receipt ↗</a>
-            <a class="link-arrow" href="/mcp">Inspect /mcp (8 Tools) ↗</a>
-          </div>
-        </div>
-      </div>
-
-      <div class="protocol-strip">
-        <span>Machine-Readable Discovery</span>
-        <div class="proto-links">
-          <a class="proto-chip" href="/mcp">/mcp (Remote MCP · 8 Tools)</a>
-          <a class="proto-chip" href="https://glama.ai/mcp/connectors/com.airightx/mcp-server" target="_blank" rel="noopener">Glama MCP Connector ↗</a>
-          <a class="proto-chip" href="https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">Glama MCP Server ↗</a>
-          <a class="proto-chip" href="https://registry.modelcontextprotocol.io/v0/servers?search=airightx" target="_blank" rel="noopener">Official MCP Registry ↗</a>
-          <a class="proto-chip" href="/.well-known/agent-card.json">/.well-known/agent-card.json</a>
-          <a class="proto-chip" href="/.well-known/mcp.json">/.well-known/mcp.json</a>
-          <a class="proto-chip" href="/openapi.json">/openapi.json</a>
-          <a class="proto-chip" href="https://www.npmjs.com/package/@airightx/mcp-server" target="_blank" rel="noopener">npm ↗</a>
-          <a class="proto-chip" href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub ↗</a>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 4. Research & Seed Catalog -->
-  <section class="section" id="research">
-    <div class="container">
-      <div class="sec-head">
-        <span class="eyebrow">Research &amp; Seed Catalog</span>
-        <h2>Market institutions backed by MarketBench.</h2>
-        <p>
-          MIT/BU's <em>MarketBench</em> study (<code>arXiv:2604.23897</code>) proved naive AI markets fail due to 50× token-cost errors. Read our engineering guides and inspect the Phase A seed catalog.
-        </p>
-      </div>
-
-      <div class="grid-3">
-        <a class="guide-card" href="/guides/marketbench-ai-agent-markets/">
-          <div>
-            <div class="guide-top">
-              <span class="guide-tag">arXiv:2604.23897</span>
-              <span class="guide-arrow">↗</span>
+            <div class="bento-foot">
+              <a class="link-arrow" href="/verify">Verify Ed25519 Receipt ↗</a>
+              <a class="link-arrow" href="/mcp">Inspect /mcp (8 Tools) ↗</a>
             </div>
-            <h3 style="margin-top:12px;">Why Naive AI Agent Markets Fail</h3>
-            <p style="margin-top:8px;">How Quality Scores, calibrated escrow (0.5 + p_i), and SHA-256 pinning stabilize autonomous trade.</p>
           </div>
-        </a>
+        </div>
 
-        <a class="guide-card" href="/guides/http-402-ai-crawler-monetization/">
-          <div>
-            <div class="guide-top">
-              <span class="guide-tag">HTTP 402 Protocol</span>
-              <span class="guide-arrow">↗</span>
+        <div class="protocol-strip">
+          <span>Machine-Readable Discovery</span>
+          <div class="proto-links">
+            <a class="proto-chip" href="/mcp">/mcp (Remote MCP · 8 Tools)</a>
+            <a class="proto-chip" href="https://glama.ai/mcp/connectors/com.airightx/mcp-server" target="_blank" rel="noopener">Glama MCP Connector ↗</a>
+            <a class="proto-chip" href="https://glama.ai/mcp/servers/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">Glama MCP Server ↗</a>
+            <a class="proto-chip" href="https://registry.modelcontextprotocol.io/v0/servers?search=airightx" target="_blank" rel="noopener">Official MCP Registry ↗</a>
+            <a class="proto-chip" href="/.well-known/agent-card.json">/.well-known/agent-card.json</a>
+            <a class="proto-chip" href="/.well-known/mcp.json">/.well-known/mcp.json</a>
+            <a class="proto-chip" href="/openapi.json">/openapi.json</a>
+            <a class="proto-chip" href="https://www.npmjs.com/package/@airightx/mcp-server" target="_blank" rel="noopener">npm ↗</a>
+            <a class="proto-chip" href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Research & Seed Catalog -->
+    <section class="section section-lg" id="research">
+      <div class="container-narrow">
+        <div class="sec-head">
+          <span class="eyebrow">Research &amp; Seed Catalog</span>
+          <h2>Market institutions inspired by MarketBench.</h2>
+          <p>
+            MIT/BU's <em>MarketBench</em> study (<code>arXiv:2604.23897</code>) showed naive AI markets fail due to 50× token-cost errors. Read our engineering guides and inspect the Phase A seed catalog.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <a class="guide-card" href="/guides/marketbench-ai-agent-markets/">
+            <div>
+              <div class="guide-top">
+                <span class="guide-tag">arXiv:2604.23897</span>
+                <span class="guide-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3>Why Naive AI Agent Markets Fail</h3>
+              <p>How calibration heuristics, escrow penalties (0.5 + p_i), and SHA-256 pinning stabilize autonomous trade.</p>
             </div>
-            <h3 style="margin-top:12px;">Turn AI Crawlers Into Licensed Buyers</h3>
-            <p style="margin-top:8px;">Replace HTTP 403 blocks with a 25-line Cloudflare Worker emitting standard airightx license headers.</p>
-          </div>
-        </a>
+          </a>
 
-        <a class="guide-card" href="/guides/zero-drift-multi-hop-royalty-clearing/">
-          <div>
-            <div class="guide-top">
-              <span class="guide-tag">Double-Entry Math</span>
-              <span class="guide-arrow">↗</span>
+          <a class="guide-card" href="/guides/http-402-ai-crawler-monetization/">
+            <div>
+              <div class="guide-top">
+                <span class="guide-tag">HTTP 402 Protocol</span>
+                <span class="guide-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3>Turn AI Crawlers Into Licensed Buyers</h3>
+              <p>Replace HTTP 403 blocks with drop-in <code>@airightx/gate-402@0.2.2</code> middleware emitting standard license headers.</p>
             </div>
-            <h3 style="margin-top:12px;">Zero-Drift Multi-Hop Royalty Clearing</h3>
-            <p style="margin-top:8px;">Largest-Remainder integer splits across 8-hop DAGs, 409 cycle defense, and 1×/2× dispute reversals.</p>
-          </div>
-        </a>
-      </div>
+          </a>
 
-      <div class="catalog-box">
-        <div class="catalog-head">
-          <h3>Phase A Synthetic Sandbox Catalog Fixtures (Non-Binding)</h3>
-          <a class="link-arrow" href="/assets/airightx-architecture-en.png" target="_blank" rel="noopener">View System Architecture Infographic ↗</a>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Fixture Code</th>
-              <th>Synthetic Asset / Skill Fixture</th>
-              <th>Type</th>
-              <th>Sandbox Quote Formula</th>
-              <th>Isolated Policy UUID</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><code>KR-AI-ACT-2026</code></td><td>Korea AI Basic Act Compliance Ruleset (Fixture)</td><td>DATASET</td><td>$2.00 + $0.10/call</td><td><code>22222222-...2220</code></td></tr>
-            <tr><td><code>SEMI-HBM4-SUPPLY</code></td><td>2026 Global HBM4 &amp; CoWoS Lead-Time Dataset (Live 402 Feed)</td><td>DATASET</td><td>$5.00 + $0.25/call</td><td><code>22222222-...2222</code></td></tr>
-            <tr><td><code>EU-AI-ACT-GPAI-MAP</code></td><td>EU AI Act GPAI &amp; Copyright TDM Opt-Out Graph (Fixture)</td><td>KNOWLEDGE_GRAPH</td><td>€3.00 + €0.15/call</td><td><code>22222222-...2223</code></td></tr>
-            <tr><td><code>SEC-TRIVY-ALPINE-FIX</code></td><td>Zero-CVE Alpine &amp; Node 24 Hardening Skill (Fixture)</td><td>AGENT_SKILL</td><td>$1.00 + $0.05/call</td><td><code>22222222-...2224</code></td></tr>
-            <tr><td><code>MB-CALIBRATION-PRIORS</code></td><td>MarketBench Calibration Priors (Fixture)</td><td>DATASET</td><td>$1.50 + $0.05/call</td><td><code>22222222-...2225</code></td></tr>
-            <tr><td><code>A2A-HTTP402-MIDDLEWARE</code></td><td>Cloudflare Workers HTTP 402 Gate Workflow (Free Fixture)</td><td>WORKFLOW</td><td>FREE ($0.00)</td><td><code>22222222-...2226</code></td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <!-- 5 & 6. Security & FAQ (Pickle-Inspired Pitch-Black Section) -->
-  <section class="dark-block" id="security">
-    <div class="container">
-      <div class="sec-head">
-        <span class="eyebrow">Security &amp; Governance</span>
-        <h2>Deterministic, fail-closed, and verifiable.</h2>
-        <p>
-          Designed from the ground up with cryptographic proofs, zero-drift integer ledgers, and explicit Phase A simulation boundaries.
-        </p>
-      </div>
-
-      <div class="dark-cta-row">
-        <a class="pill-cta pill-white" href="#pilot">Request Phase A Pilot</a>
-        <a class="pill-cta pill-outline-dark" href="/.well-known/agent-card.json">Agent Card Spec ↗</a>
-        <a class="pill-cta pill-outline-dark" href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub Source (v0.2.2) ↗</a>
-      </div>
-
-      <div class="grid-3">
-        <div class="dark-card">
-          <div class="dark-card-top">
-            <div class="dark-icon">#</div>
-            <span style="color:#71717a;">↗</span>
-          </div>
-          <div>
-            <div class="k">Tamper Defense</div>
-            <h3>SHA-256 Policy Pinning</h3>
-            <p>Every evaluation pins <code>expectedPolicySnapshotHash</code>. Mid-flight seller price hikes fail closed with <code>HTTP 409 CONFLICT</code> before spend.</p>
-          </div>
+          <a class="guide-card" href="/guides/zero-drift-multi-hop-royalty-clearing/">
+            <div>
+              <div class="guide-top">
+                <span class="guide-tag">Double-Entry Math</span>
+                <span class="guide-arrow" aria-hidden="true">↗</span>
+              </div>
+              <h3>Zero-Drift Multi-Hop Royalty Clearing</h3>
+              <p>BigInt Largest-Remainder integer splits live today, plus planned private <code>/v1/*</code> 8-hop DAG cycle &amp; dispute controls.</p>
+            </div>
+          </a>
         </div>
 
-        <div class="dark-card">
-          <div class="dark-card-top">
-            <div class="dark-icon">✓</div>
-            <span style="color:#71717a;">↗</span>
+        <div class="catalog-box">
+          <div class="catalog-head">
+            <h3>Phase A Synthetic Sandbox Catalog Fixtures (Non-Binding)</h3>
+            <a class="link-arrow" href="/assets/airightx-architecture-en.png?v=2" target="_blank" rel="noopener">View System Architecture Infographic ↗</a>
           </div>
-          <div>
-            <div class="k">Auditability</div>
-            <h3>Ed25519 Receipts &amp; $0 Drift</h3>
-            <p>Usage events produce cryptographic Ed25519 receipts and balanced double-entry splits across up to 8 derivation hops via Largest-Remainder math.</p>
+          <table>
+            <caption class="sr-only">Phase A Synthetic Sandbox Catalog Fixtures</caption>
+            <thead>
+              <tr>
+                <th scope="col">Fixture Code</th>
+                <th scope="col">Synthetic Asset / Skill Fixture</th>
+                <th scope="col">Type</th>
+                <th scope="col">Sandbox Quote Formula</th>
+                <th scope="col">Isolated Policy UUID</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>KR-AI-ACT-2026</code></td><td>Korea AI Basic Act Compliance Ruleset (Fixture)</td><td>DATASET</td><td>$2.00 + $0.10/call</td><td><code>22222222-...2220</code></td></tr>
+              <tr><td><code>SEMI-HBM4-SUPPLY</code></td><td>2026 Global HBM4 &amp; CoWoS Lead-Time Dataset (Live 402 Feed)</td><td>DATASET</td><td>$5.00 + $0.25/call</td><td><code>22222222-...2222</code></td></tr>
+              <tr><td><code>EU-AI-ACT-GPAI-MAP</code></td><td>EU AI Act GPAI &amp; Copyright TDM Opt-Out Graph (Fixture)</td><td>KNOWLEDGE_GRAPH</td><td>€3.00 + €0.15/call</td><td><code>22222222-...2223</code></td></tr>
+              <tr><td><code>SEC-TRIVY-ALPINE-FIX</code></td><td>Zero-CVE Alpine &amp; Node 24 Hardening Skill (Fixture)</td><td>AGENT_SKILL</td><td>$1.00 + $0.05/call</td><td><code>22222222-...2224</code></td></tr>
+              <tr><td><code>MB-CALIBRATION-PRIORS</code></td><td>MarketBench Calibration Priors (Fixture)</td><td>DATASET</td><td>$1.50 + $0.05/call</td><td><code>22222222-...2225</code></td></tr>
+              <tr><td><code>A2A-HTTP402-MIDDLEWARE</code></td><td>Cloudflare Workers HTTP 402 Gate Workflow (Free Fixture)</td><td>WORKFLOW</td><td>FREE ($0.00)</td><td><code>22222222-...2226</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 & 6. Security & FAQ -->
+    <section class="dark-block" id="security">
+      <div class="container-narrow">
+        <div class="sec-head">
+          <span class="eyebrow">Security &amp; Governance</span>
+          <h2>Deterministic, fail-closed, and verifiable.</h2>
+          <p>
+            Designed from the ground up with cryptographic proofs, zero-drift integer ledgers, and explicit Phase A simulation boundaries.
+          </p>
+        </div>
+
+        <div class="dark-cta-row">
+          <a class="pill-cta pill-white" href="#pilot">Request Phase A Pilot</a>
+          <a class="pill-cta pill-outline-dark" href="/.well-known/agent-card.json">Agent Card Spec ↗</a>
+          <a class="pill-cta pill-outline-dark" href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub Source (v0.2.4) ↗</a>
+        </div>
+
+        <div class="grid-3">
+          <div class="dark-card">
+            <div class="dark-icon" aria-hidden="true">#</div>
+            <div>
+              <div class="k">Tamper Defense</div>
+              <h3>SHA-256 Policy Pinning</h3>
+              <p>Every settlement pins <code>expectedPolicySnapshotHash</code>. Mid-flight seller price hikes fail closed with <code>HTTP 409 CONFLICT</code> before minting any receipt.</p>
+            </div>
+          </div>
+
+          <div class="dark-card">
+            <div class="dark-icon" aria-hidden="true">✓</div>
+            <div>
+              <div class="k">Auditability</div>
+              <h3>Ed25519 Receipts &amp; $0 Drift</h3>
+              <p>Usage events produce domain-separated Ed25519 receipts and balanced integer splits via BigInt Largest-Remainder math (DEBIT == CREDIT).</p>
+            </div>
+          </div>
+
+          <div class="dark-card">
+            <div class="dark-icon" aria-hidden="true">◎</div>
+            <div>
+              <div class="k">Governance Boundary</div>
+              <h3>Explicit Phase A Simulation</h3>
+              <p>All sandbox statements explicitly enforce <code>platformFee: 0%</code>, <code>legalAuthority: false</code>, <code>financialAuthority: false</code>, and <code>payoutEligible: false</code>.</p>
+            </div>
           </div>
         </div>
 
-        <div class="dark-card">
-          <div class="dark-card-top">
-            <div class="dark-icon">◎</div>
-            <span style="color:#71717a;">↗</span>
+        <div class="faq-wrap" id="faq">
+          <div class="faq-head">
+            <h2>Frequently Asked Questions</h2>
+            <a href="/llms.txt">Read full llms.txt ›</a>
           </div>
-          <div>
-            <div class="k">Governance Boundary</div>
-            <h3>Explicit Phase A Simulation</h3>
-            <p>All pilot statements explicitly enforce <code>platformFee: 0%</code>, <code>legalAuthority: false</code>, <code>financialAuthority: false</code>, and <code>payoutEligible: false</code>.</p>
+          <div class="faq-list">
+            <details>
+              <summary>What is the Phase A Public Sandbox?</summary>
+              <p>Phase A is a live public protocol sandbox hosted on Cloudflare Workers Free Tier (<code>$0/mo</code>) with SQLite Durable Objects. It lets AI agent builders and publishers test closed-loop HTTP 402 discovery, domain-separated Ed25519 receipts, 1:1 quote consumption, and zero-drift BigInt clearing at 0% platform fee before any private multi-tenant clearing API is deployed.</p>
+            </details>
+            <details>
+              <summary>How does HTTP 402 work with AI crawlers and MCP agents?</summary>
+              <p>Instead of returning HTTP 403 and earning $0, publishers drop <code>@airightx/gate-402</code> middleware that starts in monitor-only mode and optionally enforces <code>HTTP 402 Payment Required</code> with <code>Link: rel="airightx-license"</code> headers. MCP agents call <code>iae_probe_http_402_license</code> (or remote <code>airightx_probe_http_402</code>) without leaking credentials to inspect license endpoints, then request quotes and receipts separately.</p>
+            </details>
+            <details>
+              <summary>How are MarketBench-inspired calibration scores calculated?</summary>
+              <p>Inspired by MIT/BU's MarketBench study (<code>arXiv:2604.23897</code>), the airightx heuristic penalizes overconfident failure claims, token-cost misestimation, and accepted disputes, and maps scores to non-financial escrow guidance (<code>0.5 + p_i</code>).</p>
+            </details>
+            <details>
+              <summary>Does airightx.com process live payouts or legally binding contracts today?</summary>
+              <p>No. Every discovery card and API response explicitly carries <code>legalAuthority: false</code>, <code>financialAuthority: false</code>, and <code>payoutEligible: false</code> during Phase A simulation until legal and commercial release gates are signed off.</p>
+            </details>
           </div>
         </div>
       </div>
-
-      <!-- 6. FAQ -->
-      <div class="faq-wrap" id="faq">
-        <div class="faq-head">
-          <h2>Frequently Asked Questions</h2>
-          <a href="/llms.txt">Read full llms.txt ›</a>
-        </div>
-        <div class="faq-list">
-          <details>
-            <summary>What is the Phase A Public Sandbox?</summary>
-            <p>Phase A is a live public protocol sandbox hosted on Cloudflare Workers Free Tier (<code>$0/mo</code>) with SQLite Durable Objects. It lets AI agent builders and publishers test closed-loop HTTP 402 discovery, domain-separated Ed25519 receipts, 1:1 quote consumption, and zero-drift BigInt clearing at 0% platform fee before any private multi-tenant clearing API is deployed.</p>
-          </details>
-          <details>
-            <summary>How does HTTP 402 work with AI crawlers and MCP agents?</summary>
-            <p>Instead of returning HTTP 403 and earning $0, publishers drop a lightweight middleware that returns <code>HTTP 402 Payment Required</code> with a <code>Link: rel="airightx-license"</code> header. MCP agents call <code>iae_probe_http_402_license</code> without leaking credentials to obtain deterministic quotes.</p>
-          </details>
-          <details>
-            <summary>How are MarketBench Quality Scores calculated?</summary>
-            <p>Inspired by MIT/BU's MarketBench study (<code>arXiv:2604.23897</code>), seller scores penalize overconfident failure claims and token-cost misestimation. Better-calibrated Tier A sellers win more auctions and post lower escrow margins (<code>0.5 + p_i</code>).</p>
-          </details>
-          <details>
-            <summary>Does airightx.com process live payouts or legal binding contracts today?</summary>
-            <p>No. Every discovery card and API response explicitly carries <code>legalAuthority: false</code>, <code>financialAuthority: false</code>, and <code>payoutEligible: false</code> during Phase A simulation until final legal and commercial release gates are signed off.</p>
-          </details>
-        </div>
-      </div>
-    </div>
-  </section>
+    </section>
+  </main>
 
   <!-- 7. Pilot Invite & Clean Footer -->
   <footer class="footer-reveal" id="pilot">
-    <div class="container">
+    <div class="container-narrow">
       <div class="pilot-box">
         <span class="eyebrow">Phase A Pilot · 0% Fee</span>
-        <h2>Ready to clear autonomous agent rights?</h2>
+        <h2>Ready to test autonomous agent rights?</h2>
         <p>Request invite-only access for your MCP/A2A agent, HTTP 402 data feed, or AI compliance workflow.</p>
         <div class="pilot-form">
           <select id="pilotRole" aria-label="Role">
@@ -685,7 +370,7 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
             <option value="Data / Skill Provider (HTTP 402)">Data / Skill Provider (HTTP 402)</option>
             <option value="Enterprise Compliance / Legal">Enterprise Compliance / Legal</option>
           </select>
-          <input id="pilotOrg" type="text" aria-label="Project name or GitHub URL" placeholder="Project name or GitHub URL" style="min-width:240px;" />
+          <input id="pilotOrg" type="text" aria-label="Project name or GitHub URL" placeholder="Project name or GitHub URL" class="min-w-240" />
           <button class="pill-cta pill-black" id="waitlistBtn" type="button">Request Invite →</button>
         </div>
       </div>
@@ -694,7 +379,10 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
         <div class="footer-left">
           <a class="brand" href="/">
             <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
-              <path d="M 46 16 C 34 11 16 14 16 32 C 16 50 34 53 46 48 M 17 32 L 45 32" fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round"/>
+              <g fill="none" stroke="#141413" stroke-width="8.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M 49.2 15.8 A 22.2 22.2 0 1 0 49.2 48.2"/>
+                <line x1="12.2" y1="32" x2="46.2" y2="32"/>
+              </g>
             </svg>
             <span>AI right</span>
           </a>
@@ -705,17 +393,20 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
         </div>
         <div class="footer-cols">
           <div class="footer-col">
-            <h4>Product</h4>
+            <h3>Product</h3>
             <a href="#sandbox">Live Sandbox</a>
-            <a href="/leaderboard">Trust Leaderboard</a>
+            <a href="/publishers">Gate-402 Generator</a>
+            <a href="/verify">Ed25519 Verifier</a>
+            <a href="/leaderboard">Calibration Reference</a>
             <a href="#research">Research Guides</a>
-            <a href="/assets/airightx-architecture-en.png" target="_blank" rel="noopener">Architecture</a>
+            <a href="/assets/airightx-architecture-en.png?v=2" target="_blank" rel="noopener">Architecture</a>
             <a href="/feed.xml">RSS Feed</a>
           </div>
           <div class="footer-col">
-            <h4>Protocols</h4>
+            <h3>Protocols</h3>
             <a href="/.well-known/agent-card.json">A2A Agent Card v0.3</a>
             <a href="/.well-known/mcp.json">MCP Discovery</a>
+            <a href="/.well-known/jwks.json">Public Ed25519 JWKS</a>
             <a href="/openapi.json">OpenAPI 3.1</a>
             <a href="/llms.txt">llms.txt</a>
             <a href="https://github.com/seoyeongjang/airightx-a2a-demo" target="_blank" rel="noopener">GitHub Repo</a>
@@ -725,162 +416,6 @@ curl -i https://airightx.com/api/demo/402-feed</pre>
     </div>
   </footer>
 
-  <script>
-    // 1. Click-to-Play Hero Video (Strictly no autoplay)
-    const overviewVideo = document.getElementById("overviewVideo");
-    const playOverlay = document.getElementById("videoPlayOverlay");
-    const heroPlayCta = document.getElementById("heroPlayCta");
-    const playCaption = document.getElementById("playCaption");
-
-    function startHeroVideo() {
-      if (!overviewVideo) return;
-      if (playOverlay) playOverlay.classList.add("is-hidden");
-      overviewVideo.controls = true;
-      overviewVideo.play().catch(() => {});
-    }
-
-    if (playOverlay) playOverlay.addEventListener("click", startHeroVideo);
-    if (heroPlayCta) {
-      heroPlayCta.addEventListener("click", () => {
-        overviewVideo?.scrollIntoView({ behavior: "smooth", block: "center" });
-        startHeroVideo();
-      });
-    }
-    if (overviewVideo) {
-      overviewVideo.addEventListener("ended", () => {
-        overviewVideo.controls = false;
-        if (playCaption) playCaption.textContent = "↺ Replay STEP 01–06 AI Agent Workflow (28s · 2×)";
-        if (playOverlay) playOverlay.classList.remove("is-hidden");
-      });
-    }
-
-    // 2. Copy MCP Config Button
-    const copyMcpBtn = document.getElementById("copyMcpBtn");
-    if (copyMcpBtn) {
-      copyMcpBtn.addEventListener("click", async () => {
-        const snippet = JSON.stringify({
-          mcpServers: {
-            airightx: {
-              command: "npx",
-              args: ["-y", "@airightx/mcp-server"],
-              env: { IAE_PUBLIC_BASE_URL: "https://airightx.com", IAE_MCP_READ_ONLY: "true" }
-            }
-          }
-        }, null, 2);
-        try {
-          await navigator.clipboard.writeText(snippet);
-          copyMcpBtn.textContent = "✓ Copied!";
-          setTimeout(() => { copyMcpBtn.textContent = "Copy MCP JSON"; }, 1800);
-        } catch {
-          copyMcpBtn.textContent = "Select & Copy Above";
-        }
-      });
-    }
-
-    // 3. Interactive Live 6-Step Closed-Loop Sandbox (100% Real Server Calls, Zero innerHTML Sinks)
-    const out = document.getElementById("simOutput");
-    function appendLine(text, cls = "") {
-      if (cls) {
-        const span = document.createElement("span");
-        span.className = cls;
-        span.textContent = text;
-        out.appendChild(span);
-      } else {
-        out.appendChild(document.createTextNode(text));
-      }
-      out.appendChild(document.createTextNode("\n"));
-    }
-
-    async function runSimulation(tamperPrice) {
-      out.textContent = "";
-      appendLine("Starting live 6-step closed-loop run against https://airightx.com (zero mocked steps)...", "hi");
-
-      try {
-        // Step 1: Live A2A v0.3 Agent Card
-        const cardRes = await fetch("/.well-known/agent-card.json");
-        const card = await cardRes.json();
-        appendLine(`[1/6] LIVE Discovery  : GET /.well-known/agent-card.json -> HTTP ${cardRes.status} (v${card.version}, payoutEligible=${card.authorityBoundary.payoutEligible})`, "ok");
-
-        // Step 2: Live HTTP 402 Challenge
-        const fRes = await fetch("/api/demo/402-feed");
-        const fBody = await fRes.json();
-        const linkHdr = fRes.headers.get("link") || "";
-        appendLine(`[2/6] LIVE HTTP 402   : GET /api/demo/402-feed -> HTTP ${fRes.status} | asset=${fBody.assetCode} | policyId=${fBody.policyId}`, "warn");
-        if (linkHdr) appendLine(`                        Link: ${linkHdr}`);
-
-        // Step 3: Live Domain-Separated Ed25519 Signed Quote
-        const tenantId = `web-sandbox-${crypto.randomUUID().slice(0, 8)}`;
-        const qRes = await fetch("/api/demo/quotes", {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-tenant-id": tenantId },
-          body: JSON.stringify({ assetCode: "SEMI-HBM4-SUPPLY", callCount: 10, territory: "US" })
-        });
-        const qBody = await qRes.json();
-        if (!qRes.ok) throw new Error(`Quote failed: HTTP ${qRes.status} ${qBody.error || ""}`);
-        appendLine(`[3/6] LIVE Ed25519 Quote: POST /api/demo/quotes -> HTTP ${qRes.status} | quoteId=${qBody.quote.quoteId} | total=${qBody.quote.totalMinorUnits} minor | hash=${qBody.quote.policySnapshotHash.slice(0, 20)}...`, "ok");
-
-        // Step 4: Live Atomic Settlement & SHA-256 Pinning Check (or Real Server HTTP 409!)
-        const idemKey = `web-idem-${crypto.randomUUID()}`;
-        const submittedHash = tamperPrice ? "0".repeat(64) : qBody.quote.policySnapshotHash;
-        const rRes = await fetch("/api/demo/receipts", {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "idempotency-key": idemKey,
-            "x-tenant-id": tenantId
-          },
-          body: JSON.stringify({
-            kid: qBody.kid,
-            quote: qBody.quote,
-            quoteSignature: qBody.quoteSignature,
-            expectedPolicySnapshotHash: submittedHash
-          })
-        });
-        const rBody = await rRes.json();
-
-        if (rRes.status === 409) {
-          appendLine(`[4/6] LIVE HTTP 409 CONFLICT: ${rBody.error} — ${rBody.message}`, "err");
-          appendLine(`      Submitted hash : ${submittedHash.slice(0, 24)}...`);
-          appendLine(`      Live hash      : ${String(rBody.livePolicySnapshotHash || "").slice(0, 24)}...`);
-          appendLine("✓ Server aborted settlement fail-closed BEFORE minting any receipt.", "ok");
-          return;
-        }
-        if (!rRes.ok) throw new Error(`Receipt failed: HTTP ${rRes.status} ${rBody.error || ""}`);
-        appendLine(`[4/6] LIVE Ed25519 Receipt: POST /api/demo/receipts -> HTTP ${rRes.status} | receiptId=${rBody.receipt.payload.receiptId} | ledger=${rBody.durableLedgerMode}`, "ok");
-
-        // Step 5: Unlock /api/demo/402-feed with Real Receipt & Quota Metering
-        const uRes = await fetch("/api/demo/402-feed", {
-          headers: { "x-iae-license-receipt": rBody.receiptHeader }
-        });
-        const uBody = await uRes.json();
-        if (!uRes.ok) throw new Error(`Unlock failed: HTTP ${uRes.status} ${uBody.error || ""}`);
-        appendLine(`[5/6] LIVE HTTP 200 Unlock: GET /api/demo/402-feed -> HTTP ${uRes.status} | quota=${uBody.quotaMetering.usedCalls}/${uBody.quotaMetering.maxCalls} calls | records=${uBody.dataset.records.length}`, "ok");
-
-        // Step 6: Independent /api/verify + Real BigInt LRM Clearing Summary
-        const vRes = await fetch("/api/verify", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ receipt: rBody.receipt, expectedAudience: "airightx.com" })
-        });
-        const vBody = await vRes.json();
-        const clr = rBody.clearingSummary;
-        const splitsText = clr.allocations.map((a) => `${a.beneficiaryId}=${a.allocatedMinorUnits} (${a.weightPercent}%)`).join(" + ");
-        appendLine(`[6/6] LIVE Verify & LRM : verified=${vBody.verified} (trustAnchor=${vBody.trustAnchor}) | DEBIT ${clr.debitMinorUnits} == CREDIT ${clr.creditMinorUnits} (drift ${clr.roundingDriftMinorUnits}) -> ${splitsText}`, "ok");
-        appendLine("\nALL 6/6 LIVE SERVER STEPS VERIFIED (Phase A platformFee=0%, legalAuthority=false, payoutEligible=false).", "hi");
-      } catch (err) {
-        appendLine(`Simulation error: ${String(err?.message || err)}`, "err");
-      }
-    }
-
-    document.getElementById("runSimBtn").addEventListener("click", () => runSimulation(false));
-    document.getElementById("runBaitBtn").addEventListener("click", () => runSimulation(true));
-    document.getElementById("waitlistBtn").addEventListener("click", () => {
-      const role = document.getElementById("pilotRole").value;
-      const org = document.getElementById("pilotOrg").value.trim() || "(not specified)";
-      const subject = encodeURIComponent(`[airightx.com Phase A Pilot] Invite Request — ${role}`);
-      const body = encodeURIComponent(`Hello AI Right Exchange team,\n\nI would like to request Phase A Private Pilot access.\n\n- Role: ${role}\n- Project / GitHub: ${org}\n\nThank you!`);
-      window.location.href = `mailto:jangseo37@gmail.com?subject=${subject}&body=${body}`;
-    });
-  </script>
+  <script defer src="/assets/home.js?v=3"></script>
 </body>
 </html>

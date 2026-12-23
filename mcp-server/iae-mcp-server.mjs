@@ -1,28 +1,31 @@
 #!/usr/bin/env node
 /**
- * @airightx/mcp-server v0.2.3 (stdio JSON-RPC 2.0 MCP Server)
+ * @airightx/mcp-server v0.2.4 (stdio JSON-RPC 2.0 MCP Server)
  *
  * Hardened fail-closed MCP adapter for AI Right Exchange (https://airightx.com):
- *   1. Read-only by default (IAE_MCP_READ_ONLY defaults to "true"; write tools require explicit "false").
+ *   1. Read-only by default (IAE_MCP_READ_ONLY defaults to "true"; write tools require explicit "false" + idempotencyKey).
  *   2. Public discovery defaults to live https://airightx.com (zero NXDOMAIN crashes out of the box);
  *      private /v1/* tenant routes require explicit HTTPS IAE_API_BASE_URL + credentials.
- *   3. DNS-resolved SSRF guard blocking IPv6 literals ([::1], [::ffff:169.254.169.254], ULA, link-local),
- *      RFC 1918, 0.0.0.0/8, 127.0.0.0/8, CGNAT 100.64.0.0/10, trailing dots, and non-443 ports.
- *   4. Strict runtime JSON Schema validation on all 10 tools + untrusted-data fencing on external payloads.
+ *   3. DNS-pinned SSRF guard with canonical 8x16-bit IPv6 parsing (blocking 0000::/8, ::1, ::ffff:0:0/96,
+ *      NAT64 64:ff9b::/96 & 64:ff9b:1::/48, 100::/64, 2001::/32 Teredo, 2001:2::/48, 2001:db8::/32,
+ *      2002::/16 6to4, fc00::/7 ULA, fe80::/10, fec0::/10, ff00::/8, RFC 1918, CGNAT, IMDS, trailing dots,
+ *      non-443 ports) + pinned socket lookup to prevent TOCTOU DNS rebinding.
+ *   4. Strict MCP 2025-03-26 JSON-RPC framing (byte-bounded stdin reader, id validation, notification/batch rules),
+ *      strict runtime JSON Schema validation on all 10 tools, structured secret redaction, and untrusted-data fencing.
  *   5. Honest counterparty reputation: never fabricates 80/100 on 0 samples or substitutes caller audit logs.
  *   6. Human approval gates (/approve, /decision) are intentionally NEVER exposed.
- *   7. Canonical realpathSync() CLI entry detection so POSIX symlinks (npx / pnpm dlx on macOS & Linux) always boot.
+ *   7. Canonical realpathSync.native CLI entry detection (POSIX symlinks + Windows drive-case & junctions).
  */
 
-import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { realpathSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const MCP_SERVER_VERSION = "0.2.3";
+export const MCP_SERVER_VERSION = "0.2.4";
 
 const SERVER_INFO = Object.freeze({
   name: "airightx-mcp-server",
@@ -33,6 +36,7 @@ const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(["2025-03-26", "2024-11-05"]);
 const MAX_STDIN_LINE_BYTES = 262_144;
 const MAX_HTTP_RESPONSE_BYTES = 1_048_576;
 const MAX_CONCURRENT_RPC = 16;
+const MAX_PROBES_PER_BATCH = 1;
 
 const PUBLIC_BASE_URL = (process.env.IAE_PUBLIC_BASE_URL || "https://airightx.com").replace(/\/+$/u, "");
 const RAW_PRIVATE_API_BASE_URL = (process.env.IAE_API_BASE_URL || "").trim().replace(/\/+$/u, "");
@@ -41,10 +45,13 @@ const BEARER_TOKEN = (process.env.IAE_BEARER_TOKEN || "").trim();
 // Fail-closed default: READ_ONLY_MODE is TRUE unless operator explicitly sets IAE_MCP_READ_ONLY=false
 const READ_ONLY_MODE = String(process.env.IAE_MCP_READ_ONLY ?? "true").toLowerCase() !== "false";
 const ALLOW_LOCAL_HTTP_402_PROBE = String(process.env.IAE_ALLOW_LOCAL_402_PROBE || "false").toLowerCase() === "true";
-const REQUEST_TIMEOUT_MS = Math.min(Math.max(Number(process.env.IAE_REQUEST_TIMEOUT_MS || 10_000), 1_000), 30_000);
+const RAW_TIMEOUT_MS = Number(process.env.IAE_REQUEST_TIMEOUT_MS ?? 10_000);
+const REQUEST_TIMEOUT_MS = Number.isFinite(RAW_TIMEOUT_MS)
+  ? Math.min(Math.max(Math.trunc(RAW_TIMEOUT_MS), 1_000), 30_000)
+  : 10_000;
 
 const AUTHORITY_BOUNDARY = Object.freeze({
-  mcpAdapterMode: "STDIO_V0_2_3",
+  mcpAdapterMode: "STDIO_V0_2_4",
   readOnlyLocked: READ_ONLY_MODE,
   platformFeePercent: 0,
   legalAuthority: false,
@@ -57,6 +64,21 @@ const AUTHORITY_BOUNDARY = Object.freeze({
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const SHA256_RE = /^[0-9a-f]{64}$/iu;
 const TERRITORY_RE = /^[A-Z]{2,8}$/u;
+const SENSITIVE_KEY_NAMES = new Set([
+  "d",
+  "apikey",
+  "secret",
+  "clientsecret",
+  "privatekey",
+  "authorization",
+  "accesstoken",
+  "refreshtoken",
+  "idtoken",
+  "password",
+  "cookie",
+  "setcookie",
+  "bearertoken"
+]);
 
 export const TOOLS = Object.freeze([
   {
@@ -71,7 +93,7 @@ export const TOOLS = Object.freeze([
     name: "iae_probe_http_402_license",
     title: "Probe External URL for HTTP 402 License Gate",
     description:
-      "Public read-only HTTP 402 detector: safely probes a public HTTPS URL (without sending bearer tokens or following redirects; blocks private/loopback/IPv6/CGNAT/metadata IPs after DNS resolution) and returns fenced Link, WWW-Authenticate, quoteEndpoint, and receiptEndpoint metadata.",
+      "Public read-only HTTP 402 detector: safely probes a public HTTPS URL using DNS-pinned sockets (no bearer tokens, no redirects; blocks private/loopback/IPv6/NAT64/6to4/Teredo/CGNAT/metadata IPs) and returns fenced Link, WWW-Authenticate, quoteEndpoint, and receiptEndpoint metadata.",
     inputSchema: {
       type: "object",
       required: ["targetUrl"],
@@ -139,20 +161,20 @@ export const TOOLS = Object.freeze([
     name: "iae_evaluate_license",
     title: "Evaluate License Terms with Pinned SHA-256 Quote",
     description:
-      "Audited write (blocked by default unless IAE_MCP_READ_ONLY=false; requires private IAE_API_BASE_URL + credentials): evaluate intended use against a pinned license snapshotHash (POST /v1/licenses/{policyId}/evaluate).",
+      "Audited write (blocked by default unless IAE_MCP_READ_ONLY=false; requires private IAE_API_BASE_URL + credentials + caller-supplied idempotencyKey): evaluate intended use against a pinned license snapshotHash (POST /v1/licenses/{policyId}/evaluate).",
     inputSchema: {
       type: "object",
-      required: ["policyId", "intendedUseType", "territory", "expectedPolicySnapshotHash"],
+      required: ["policyId", "intendedUseType", "territory", "expectedPolicySnapshotHash", "idempotencyKey"],
       properties: {
         policyId: { type: "string", format: "uuid" },
         intendedUseType: { type: "string", enum: ["ACCESS", "INFERENCE", "TRAINING", "FINE_TUNING", "DERIVATIVE", "REDISTRIBUTION"] },
         purposeCode: { type: "string", minLength: 1, maxLength: 64, default: "GENERAL" },
         commercialUse: { type: "boolean", default: true },
-        territory: { type: "string", minLength: 2, maxLength: 8 },
+        territory: { type: "string", minLength: 2, maxLength: 8, pattern: "^[A-Za-z]{2,8}$" },
         callCount: { type: "integer", minimum: 1, maximum: 1000000, default: 1 },
         expectedPolicyVersionId: { type: "string", format: "uuid" },
-        expectedPolicySnapshotHash: { type: "string", minLength: 64, maxLength: 64 },
-        idempotencyKey: { type: "string", minLength: 8, maxLength: 128 }
+        expectedPolicySnapshotHash: { type: "string", minLength: 64, maxLength: 64, pattern: "^[0-9a-fA-F]{64}$" },
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 128, pattern: "^[A-Za-z0-9._:-]{8,128}$" }
       },
       additionalProperties: false
     },
@@ -162,10 +184,10 @@ export const TOOLS = Object.freeze([
     name: "iae_register_text_asset",
     title: "Register Text Asset with SHA-256 Hash",
     description:
-      "Audited write (blocked by default unless IAE_MCP_READ_ONLY=false; requires private IAE_API_BASE_URL + credentials): register a text/plain asset with SHA-256 content digest (POST /v1/assets).",
+      "Audited write (blocked by default unless IAE_MCP_READ_ONLY=false; requires private IAE_API_BASE_URL + credentials + caller-supplied idempotencyKey): register a text/plain asset with SHA-256 content digest (POST /v1/assets).",
     inputSchema: {
       type: "object",
-      required: ["name", "assetType", "content", "agentIdentityId", "legalPartyId", "beneficiaryId"],
+      required: ["name", "assetType", "content", "agentIdentityId", "legalPartyId", "beneficiaryId", "idempotencyKey"],
       properties: {
         name: { type: "string", minLength: 1, maxLength: 120 },
         assetType: { type: "string", enum: ["DATASET", "MODEL", "AGENT_SKILL", "WORKFLOW", "KNOWLEDGE_GRAPH", "RESEARCH_NOTE"] },
@@ -174,7 +196,7 @@ export const TOOLS = Object.freeze([
         agentIdentityId: { type: "string", format: "uuid" },
         legalPartyId: { type: "string", format: "uuid" },
         beneficiaryId: { type: "string", format: "uuid" },
-        idempotencyKey: { type: "string", minLength: 8, maxLength: 128 }
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 128, pattern: "^[A-Za-z0-9._:-]{8,128}$" }
       },
       additionalProperties: false
     },
@@ -238,6 +260,7 @@ export const TOOLS = Object.freeze([
       properties: {
         targetAgentId: { type: "string", minLength: 1, maxLength: 128 },
         claimedSlaProbability: { type: "number", minimum: 0, maximum: 1, default: 0.9 },
+        acceptedDisputes: { type: "integer", minimum: 0, maximum: 1000, default: 0 },
         historicalSamples: {
           type: "array",
           maxItems: 100,
@@ -264,7 +287,7 @@ const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
 
 export function validateToolArgs(schema, args, path = "arguments") {
   if (!args || typeof args !== "object" || Array.isArray(args)) {
-    return { ok: false, field: path, expected: "plain object", received: Array.isArray(args) ? "array" : typeof args };
+    return { ok: false, field: path, expected: "plain object", received: args === null ? "null" : Array.isArray(args) ? "array" : typeof args };
   }
   const props = schema.properties || {};
   const allowedKeys = Object.keys(props);
@@ -277,12 +300,13 @@ export function validateToolArgs(schema, args, path = "arguments") {
   }
   if (Array.isArray(schema.required)) {
     for (const req of schema.required) {
-      if (args[req] === undefined) {
+      if (!Object.prototype.hasOwnProperty.call(args, req) || args[req] === undefined) {
         return { ok: false, field: `${path}.${req}`, expected: "required field", received: "undefined", allowedKeys };
       }
     }
   }
   for (const [key, propSchema] of Object.entries(props)) {
+    if (!Object.prototype.hasOwnProperty.call(args, key)) continue;
     const val = args[key];
     if (val === undefined) continue;
     const err = validateSchemaValue(propSchema, val, `${path}.${key}`);
@@ -295,9 +319,11 @@ function validateSchemaValue(schema, val, field) {
   if (schema.type === "string") {
     if (typeof val !== "string") return { ok: false, field, expected: "string", received: typeof val };
     if (schema.minLength !== undefined && val.length < schema.minLength) return { ok: false, field, expected: `minLength ${schema.minLength}`, received: `length ${val.length}` };
+    if (schema.minLength !== undefined && schema.minLength >= 1 && val.trim().length === 0) return { ok: false, field, expected: "non-whitespace string", received: "whitespace-only" };
     if (schema.maxLength !== undefined && val.length > schema.maxLength) return { ok: false, field, expected: `maxLength ${schema.maxLength}`, received: `length ${val.length}` };
     if (schema.enum && !schema.enum.includes(val)) return { ok: false, field, expected: `enum [${schema.enum.join(", ")}]`, received: val };
     if (schema.format === "uuid" && !UUID_RE.test(val)) return { ok: false, field, expected: "uuid", received: val };
+    if (schema.pattern && !(new RegExp(schema.pattern, "u").test(val))) return { ok: false, field, expected: `pattern ${schema.pattern}`, received: val };
     return null;
   }
   if (schema.type === "boolean") {
@@ -331,7 +357,7 @@ function validateSchemaValue(schema, val, field) {
     }
     return null;
   }
-  return null;
+  return { ok: false, field, expected: `supported schema type (${String(schema.type)})`, received: typeof val };
 }
 
 export function redactSecrets(text) {
@@ -344,9 +370,32 @@ export function redactSecrets(text) {
       }
     }
   }
-  safe = safe.replace(/Bearer\s+[A-Za-z0-9._\-+/=]+/giu, "Bearer [REDACTED_TOKEN]");
-  safe = safe.replace(/("(?:d|apiKey|secret|privateKey|authorization)"\s*:\s*")[^"]*"/giu, '$1[REDACTED]"');
+  safe = safe.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]+/giu, "$1 [REDACTED_TOKEN]");
+  safe = safe.replace(/(https?:\/\/)([^\s/@:]+:[^\s/@]+)@/giu, "$1[REDACTED_CREDENTIALS]@");
+  safe = safe.replace(
+    /("(?:d|api[_-]?key|secret|client[_-]?secret|private[_-]?key|authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|password|cookie|set-cookie)"\s*:\s*")((?:\\.|[^"\\])*)"/giu,
+    '$1[REDACTED]"'
+  );
   return safe;
+}
+
+export function redactSecretsValue(value, depth = 0) {
+  if (depth > 32) return "[MAX_DEPTH_TRUNCATED]";
+  if (typeof value === "string") return redactSecrets(value);
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSecretsValue(item, depth + 1));
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    const normKey = k.toLowerCase().replace(/[-_]/gu, "");
+    if (SENSITIVE_KEY_NAMES.has(normKey)) {
+      out[k] = typeof v === "string" ? (v.startsWith("Bearer ") ? "Bearer [REDACTED_TOKEN]" : "[REDACTED]") : "[REDACTED]";
+    } else {
+      out[k] = redactSecretsValue(v, depth + 1);
+    }
+  }
+  return out;
 }
 
 function wrapUntrustedData(payload, sourceLabel) {
@@ -364,7 +413,7 @@ function wrapUntrustedData(payload, sourceLabel) {
 function isBlockedIpv4(ip) {
   const parts = ip.split(".").map((n) => Number(n));
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-  const [a, b] = parts;
+  const [a, b, c] = parts;
   if (a === 0) return true; // 0.0.0.0/8
   if (a === 10) return true; // 10.0.0.0/8
   if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT + Alibaba metadata
@@ -372,10 +421,47 @@ function isBlockedIpv4(ip) {
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud IMDS
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
   if (a === 192 && b === 168) return true; // 192.168.0.0/16
-  if (a === 192 && b === 0 && parts[2] === 0) return true; // 192.0.0.0/24
-  if (a === 198 && (b === 18 || b === 19)) return true; // benchmark
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // 192.0.0.0/24 & 192.0.2.0/24
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmark
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 TEST-NET-3
   if (a >= 224) return true; // multicast / reserved
   return false;
+}
+
+function parseIpv6Hextets(clean) {
+  let working = clean;
+  if (working.includes(".")) {
+    const lastColon = working.lastIndexOf(":");
+    if (lastColon === -1) return null;
+    const v4Part = working.slice(lastColon + 1);
+    if (isIP(v4Part) !== 4) return null;
+    const octets = v4Part.split(".").map((n) => Number(n));
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    working = `${working.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+  const halves = working.split("::");
+  if (halves.length > 2) return null;
+  const parseGroup = (part) => {
+    if (!part) return [];
+    const tokens = part.split(":");
+    const nums = [];
+    for (const tok of tokens) {
+      if (!/^[0-9a-f]{1,4}$/u.test(tok)) return null;
+      nums.push(parseInt(tok, 16));
+    }
+    return nums;
+  };
+  const left = parseGroup(halves[0]);
+  const right = halves.length === 2 ? parseGroup(halves[1]) : [];
+  if (!left || !right) return null;
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array(missing).fill(0), ...right];
 }
 
 export function isBlockedIpAddress(addr) {
@@ -383,32 +469,34 @@ export function isBlockedIpAddress(addr) {
   const ver = isIP(clean);
   if (ver === 4) return isBlockedIpv4(clean);
   if (ver === 6) {
-    if (clean === "::" || clean === "::1" || clean === "0:0:0:0:0:0:0:1" || clean === "0:0:0:0:0:0:0:0") return true;
-    // IPv4-mapped IPv6 ::ffff:a.b.c.d or ::ffff:xxxx:yyyy
-    if (clean.startsWith("::ffff:")) {
-      const rest = clean.slice(7);
-      if (isIP(rest) === 4) return isBlockedIpv4(rest);
-      const hexParts = rest.split(":");
-      if (hexParts.length === 2) {
-        const hi = parseInt(hexParts[0], 16);
-        const lo = parseInt(hexParts[1], 16);
-        if (Number.isInteger(hi) && Number.isInteger(lo)) {
-          return isBlockedIpv4(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
-        }
-      }
-      return true;
-    }
-    const firstHextet = parseInt(clean.split(":")[0] || "0", 16);
-    if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA (incl. fd00:ec2::254 AWS IMDSv2)
-    if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-    if ((firstHextet & 0xff00) === 0xff00) return true; // ff00::/8 multicast
-    if (clean.startsWith("0:") || clean.startsWith("::")) return true;
+    const h = parseIpv6Hextets(clean);
+    if (!h) return true;
+    // 0000::/8 (includes ::, ::1, deprecated ::a.b.c.d, ::ffff:0:0/96 IPv4-mapped, ::ffff:0:0:0/96)
+    if ((h[0] & 0xff00) === 0x0000) return true;
+    // 64:ff9b::/96 (NAT64 well-known prefix) & 64:ff9b:1::/48 (NAT64 local-use)
+    if (h[0] === 0x0064 && h[1] === 0xff9b && ((h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0) || h[2] === 0x0001)) return true;
+    // 100::/64 (RFC 6666 discard-only)
+    if (h[0] === 0x0100 && h[1] === 0 && h[2] === 0 && h[3] === 0) return true;
+    // 2001::/32 (Teredo tunneling — embeds arbitrary IPv4)
+    if (h[0] === 0x2001 && h[1] === 0x0000) return true;
+    // 2001:2::/48 (RFC 5180 benchmarking)
+    if (h[0] === 0x2001 && h[1] === 0x0002 && h[2] === 0x0000) return true;
+    // 2001:db8::/32 (RFC 3849 documentation)
+    if (h[0] === 0x2001 && h[1] === 0x0db8) return true;
+    // 2002::/16 (6to4 tunneling — embeds arbitrary IPv4)
+    if (h[0] === 0x2002) return true;
+    // fc00::/7 (ULA, incl. fd00:ec2::254 AWS IMDSv2)
+    if ((h[0] & 0xfe00) === 0xfc00) return true;
+    // fe80::/10 (link-local) & fec0::/10 (deprecated site-local)
+    if ((h[0] & 0xffc0) === 0xfe80 || (h[0] & 0xffc0) === 0xfec0) return true;
+    // ff00::/8 (multicast)
+    if ((h[0] & 0xff00) === 0xff00) return true;
     return false;
   }
   return true;
 }
 
-export async function validateProbeUrl(rawUrl, opts = {}) {
+async function resolveAndValidateProbeTarget(rawUrl, opts = {}) {
   const allowLocal = opts.allowLocal ?? ALLOW_LOCAL_HTTP_402_PROBE;
   const resolveDns = opts.resolveDns ?? true;
   let parsed;
@@ -428,7 +516,7 @@ export async function validateProbeUrl(rawUrl, opts = {}) {
   // Exact local test opt-in (ONLY http(s)://127.0.0.1:<port> or localhost:<port> when explicitly enabled)
   const isStrictIpv4Loopback = rawHost === "127.0.0.1" || rawHost === "localhost";
   if (allowLocal && isStrictIpv4Loopback && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
-    return parsed;
+    return { url: parsed, pinnedRecords: [{ address: "127.0.0.1", family: 4 }] };
   }
 
   if (parsed.protocol !== "https:") {
@@ -452,6 +540,7 @@ export async function validateProbeUrl(rawUrl, opts = {}) {
     throw new Error(`SSRF_BLOCKED: Private, loopback, or internal host '${rawHost}' is blocked.`);
   }
 
+  let pinnedRecords = [];
   if (resolveDns) {
     let records;
     try {
@@ -466,9 +555,77 @@ export async function validateProbeUrl(rawUrl, opts = {}) {
       if (isBlockedIpAddress(rec.address)) {
         throw new Error(`SSRF_BLOCKED: Host '${rawHost}' resolved to blocked non-public IP address.`);
       }
+      pinnedRecords.push({ address: rec.address, family: rec.family || isIP(rec.address) });
     }
   }
-  return parsed;
+  return { url: parsed, pinnedRecords };
+}
+
+export async function validateProbeUrl(rawUrl, opts = {}) {
+  const { url } = await resolveAndValidateProbeTarget(rawUrl, opts);
+  return url;
+}
+
+function pinnedProbeGet(parsedUrl, pinnedRecords, timeoutMs) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const isHttps = parsedUrl.protocol === "https:";
+    const requestFn = isHttps ? httpsRequest : httpRequest;
+    const expectedHost = parsedUrl.hostname.toLowerCase();
+    let settled = false;
+
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) rejectPromise(err);
+      else resolvePromise(value);
+    };
+
+    const req = requestFn(
+      {
+        protocol: parsedUrl.protocol,
+        hostname: parsedUrl.hostname,
+        port: parsedUrl.port ? Number(parsedUrl.port) : (isHttps ? 443 : 80),
+        path: `${parsedUrl.pathname || "/"}${parsedUrl.search || ""}`,
+        method: "GET",
+        ...(isHttps ? { servername: parsedUrl.hostname } : {}),
+        headers: {
+          accept: "application/json, text/plain",
+          "user-agent": `airightx-mcp-server/${SERVER_INFO.version}`
+        },
+        lookup(hostname, options, cb) {
+          const callback = typeof options === "function" ? options : cb;
+          const opts = typeof options === "function" ? {} : (options || {});
+          if (String(hostname || "").toLowerCase() !== expectedHost || !Array.isArray(pinnedRecords) || pinnedRecords.length === 0) {
+            callback(new Error("SSRF_BLOCKED: Unexpected DNS lookup mismatch during pinned probe."));
+            return;
+          }
+          if (opts.all) {
+            callback(null, pinnedRecords.map((r) => ({ address: r.address, family: r.family })));
+            return;
+          }
+          callback(null, pinnedRecords[0].address, pinnedRecords[0].family);
+        }
+      },
+      (res) => {
+        const headers = {};
+        for (const [k, v] of Object.entries(res.headers || {})) {
+          headers[k.toLowerCase()] = Array.isArray(v) ? v.join(", ") : String(v ?? "");
+        }
+        const status = res.statusCode || 0;
+        // Immediately discard response body so probing cannot exhaust memory or bandwidth
+        res.destroy();
+        finish(null, { status, headers });
+      }
+    );
+
+    const timer = setTimeout(() => {
+      req.destroy(new Error(`HTTP_PROBE_TIMEOUT: Probe exceeded ${timeoutMs}ms.`));
+    }, timeoutMs);
+
+    req.on("error", (err) => finish(err));
+    req.end();
+  });
 }
 
 function validateConfiguredBaseUrl(baseUrl) {
@@ -486,12 +643,27 @@ function validateConfiguredBaseUrl(baseUrl) {
   return baseUrl;
 }
 
-function parseAirightxLinkHeader(linkHeader) {
+export function parseAirightxLinkHeader(linkHeader) {
   if (!linkHeader || typeof linkHeader !== "string") return null;
-  const segments = linkHeader.split(",");
+  const bounded = linkHeader.slice(0, 2048);
+  const segments = bounded.split(",").slice(0, 16);
   for (const seg of segments) {
-    const match = seg.match(/<([^>]+)>[^;]*;[^]*?rel\s*=\s*"?airightx-license"?/iu);
-    if (match) return match[1].trim();
+    const open = seg.indexOf("<");
+    const close = open === -1 ? -1 : seg.indexOf(">", open + 1);
+    if (open === -1 || close === -1 || close <= open + 1) continue;
+    const urlPart = seg.slice(open + 1, close).trim();
+    const params = seg.slice(close + 1).split(";");
+    for (const rawParam of params) {
+      const eq = rawParam.indexOf("=");
+      if (eq === -1) continue;
+      const key = rawParam.slice(0, eq).trim().toLowerCase();
+      if (key !== "rel") continue;
+      const val = rawParam.slice(eq + 1).trim().replace(/^"|"$/gu, "").toLowerCase();
+      const relTokens = val.split(/\s+/u);
+      if (relTokens.includes("airightx-license")) {
+        return urlPart;
+      }
+    }
   }
   return null;
 }
@@ -502,17 +674,34 @@ function sanitizeOptionalHttpsUrl(raw) {
   if (!trimmed) return null;
   try {
     const u = new URL(trimmed);
-    if (u.protocol === "https:" || (ALLOW_LOCAL_HTTP_402_PROBE && u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost"))) {
+    if (u.username || u.password) return null;
+    const host = u.hostname.toLowerCase();
+    if (!host || host.endsWith(".")) return null;
+    if (ALLOW_LOCAL_HTTP_402_PROBE && u.protocol === "http:" && (host === "127.0.0.1" || host === "localhost")) {
       return u.href;
     }
-    return null;
+    if (u.protocol !== "https:") return null;
+    if (u.port && u.port !== "443") return null;
+    if (host.startsWith("[") || isIP(host) !== 0) return null;
+    if (
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host.endsWith(".invalid") ||
+      !host.includes(".")
+    ) {
+      return null;
+    }
+    return u.href;
   } catch {
     return null;
   }
 }
 
-export function computeCalibrationMetrics(samples, auditSummary, { allowTenantAuditFallback = false } = {}) {
+export function computeCalibrationMetrics(samples, auditSummary, { allowTenantAuditFallback = false, acceptedDisputes = 0 } = {}) {
   const validSamples = Array.isArray(samples) ? samples : [];
+  const safeDisputes = Number.isInteger(acceptedDisputes) && acceptedDisputes > 0 ? acceptedDisputes : 0;
 
   if (validSamples.length > 0) {
     const sampleCount = validSamples.length;
@@ -527,19 +716,30 @@ export function computeCalibrationMetrics(samples, auditSummary, { allowTenantAu
       .filter((s) => typeof s.estTokens === "number" && s.estTokens > 0 && typeof s.actualTokens === "number" && s.actualTokens > 0)
       .map((s) => s.actualTokens / s.estTokens)
       .sort((a, b) => a - b);
-    const medianActualToEstRatio = ratios.length > 0 ? ratios[Math.floor(ratios.length / 2)] : 1.0;
+    const mid = Math.floor(ratios.length / 2);
+    const medianActualToEstRatio =
+      ratios.length === 0
+        ? 1.0
+        : ratios.length % 2 === 1
+          ? ratios[mid]
+          : (ratios[mid - 1] + ratios[mid]) / 2;
 
-    const overconfidenceGap = Number((meanStatedP - realizedPassRate).toFixed(4));
-    const disputePenalty = allowTenantAuditFallback ? Math.min((auditSummary?.disputeAcceptedCount || 0) * 12, 40) : 0;
+    // Unified integer basis-point calibration penalty matching worker/app.js
+    const realizedPassBps = Math.round(realizedPassRate * 10_000);
+    const meanStatedBps = Math.round(meanStatedP * 10_000);
+    const gapBps = meanStatedBps - realizedPassBps;
+    const overconfidenceGap = Number((gapBps / 10_000).toFixed(4));
+    const effectiveDisputes = allowTenantAuditFallback ? (auditSummary?.disputeAcceptedCount || 0) + safeDisputes : safeDisputes;
+    const disputePenalty = Math.min(effectiveDisputes * 12, 40);
     const costPenalty = medianActualToEstRatio > 2 ? Math.min(Math.round((medianActualToEstRatio - 1) * 4), 25) : 0;
-    const calibrationPenalty = Math.min(Math.round(Math.abs(overconfidenceGap) * 100), 35);
-    const qualityScore = Math.max(0, Math.min(100, Math.round(realizedPassRate * 100 - calibrationPenalty - costPenalty - disputePenalty)));
+    const calibrationPenalty = Math.min(Math.round(Math.abs(gapBps) / 100), 35);
+    const qualityScore = Math.max(0, Math.min(100, Math.round(realizedPassBps / 100) - calibrationPenalty - costPenalty - disputePenalty));
 
     return {
       dataSource: "CALLER_SUPPLIED_UNVERIFIED_SAMPLES",
       sampleCount,
-      realizedPassRate: Number(realizedPassRate.toFixed(4)),
-      meanStatedProbability: Number(meanStatedP.toFixed(4)),
+      realizedPassRate: Number((realizedPassBps / 10_000).toFixed(4)),
+      meanStatedProbability: Number((meanStatedBps / 10_000).toFixed(4)),
       overconfidenceGap,
       calibrationDirection: overconfidenceGap > 0.02 ? "OVERCONFIDENT" : overconfidenceGap < -0.02 ? "UNDERCONFIDENT" : "WELL_CALIBRATED",
       brierScore: Number(brierScore.toFixed(4)),
@@ -552,13 +752,13 @@ export function computeCalibrationMetrics(samples, auditSummary, { allowTenantAu
   if (allowTenantAuditFallback && auditSummary?.fetched) {
     const evals = auditSummary.evaluationAllowCount + auditSummary.evaluationDenyCount;
     if (evals > 0) {
-      const realizedPassRate = auditSummary.evaluationAllowCount / evals;
-      const disputePenalty = Math.min(auditSummary.disputeAcceptedCount * 12, 40);
-      const qualityScore = Math.max(0, Math.min(100, Math.round(realizedPassRate * 100 - disputePenalty)));
+      const realizedPassBps = Math.round((auditSummary.evaluationAllowCount / evals) * 10_000);
+      const disputePenalty = Math.min(((auditSummary.disputeAcceptedCount || 0) + safeDisputes) * 12, 40);
+      const qualityScore = Math.max(0, Math.min(100, Math.round(realizedPassBps / 100) - disputePenalty));
       return {
         dataSource: "CALLER_TENANT_AUDIT_LEDGER",
         sampleCount: evals,
-        realizedPassRate: Number(realizedPassRate.toFixed(4)),
+        realizedPassRate: Number((realizedPassBps / 10_000).toFixed(4)),
         meanStatedProbability: null,
         overconfidenceGap: null,
         calibrationDirection: "NO_STATED_PROBABILITY_LOGGED",
@@ -710,103 +910,103 @@ async function fetchTenantAuditSummary() {
   return { fetched: true, totalEvents: events.length, evaluationAllowCount, evaluationDenyCount, settlementCount, disputeAcceptedCount };
 }
 
-async function handleToolCall(name, safeArgs) {
+async function handleToolCall(name, safeArgs, batchState = null) {
   switch (name) {
     case "iae_get_agent_card": {
       const cardPath = RAW_PRIVATE_API_BASE_URL ? "/.well-known/agent.json" : "/.well-known/agent-card.json";
       const res = await apiRequest("GET", cardPath, { authenticated: false });
+      const safeRateLimit = typeof res.rateLimitLimit === "string" && /^\d{1,9}$/u.test(res.rateLimitLimit.trim())
+        ? res.rateLimitLimit.trim()
+        : null;
       return {
         isError: !res.ok,
         data: {
           httpStatus: res.status,
           sourceUrl: res.url,
-          rateLimitLimit: res.rateLimitLimit,
+          rateLimitLimit: safeRateLimit,
           ...wrapUntrustedData(res.body, `GET ${cardPath}`)
         }
       };
     }
 
     case "iae_probe_http_402_license": {
-      const parsedUrl = await validateProbeUrl(safeArgs.targetUrl);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-      let resp;
-      try {
-        resp = await fetch(parsedUrl.href, {
-          method: "GET",
-          redirect: "manual",
-          headers: {
-            accept: "application/json, text/plain",
-            "user-agent": `airightx-mcp-server/${SERVER_INFO.version}`
-          },
-          signal: controller.signal
-        });
-        const rawLink = resp.headers.get("link") || "";
-        const rawWwwAuth = (resp.headers.get("www-authenticate") || "").replace(/[\r\n\0]/gu, "").trim().slice(0, 512) || null;
-        const rawPolicyId = (resp.headers.get("x-iae-policy-id") || "").trim();
-        const rawAssetId = (resp.headers.get("x-iae-asset-id") || "").trim();
-        // Strictly validate UUIDs before returning or referencing (eliminates prompt injection!)
-        const policyId = UUID_RE.test(rawPolicyId) ? rawPolicyId : null;
-        const assetId = UUID_RE.test(rawAssetId) ? rawAssetId : null;
-        const licenseLinkUrl = sanitizeOptionalHttpsUrl(parseAirightxLinkHeader(rawLink));
-        const exchangeHost = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-exchange"));
-        const remoteMcp = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-mcp"));
-        const jwksEndpoint = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-jwks"));
-        const quoteEndpoint = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-quote-endpoint"));
-        const receiptEndpoint = sanitizeOptionalHttpsUrl(resp.headers.get("x-iae-receipt-endpoint"));
-
-        const is402 = resp.status === 402;
-        const detected = Boolean(
-          is402 &&
-            (licenseLinkUrl || policyId || assetId || (rawWwwAuth && /^Airightx\b/iu.test(rawWwwAuth)))
-        );
-
-        let recommendedNextStep = "Resource did not return HTTP 402.";
-        if (is402) {
-          if (quoteEndpoint && receiptEndpoint) {
-            recommendedNextStep =
-              "HTTP 402 detected with live sandbox endpoints. Inspect untrustedAssetData.payload.quoteEndpoint -> receiptEndpoint or connect to https://airightx.com/mcp.";
-          } else if (RAW_PRIVATE_API_BASE_URL && assetId) {
-            recommendedNextStep =
-              "HTTP 402 detected. Call iae_get_license_bundle using the validated UUID in untrustedAssetData.payload.assetId.";
-          } else {
-            recommendedNextStep =
-              "HTTP 402 detected. Inspect untrustedAssetData.payload or call iae_get_agent_card() for live public endpoints.";
-          }
+      if (batchState) {
+        if (batchState.probeCount >= MAX_PROBES_PER_BATCH) {
+          return {
+            isError: true,
+            data: {
+              code: "BATCH_PROBE_LIMIT_EXCEEDED",
+              message: `At most ${MAX_PROBES_PER_BATCH} external HTTP 402 probe is allowed per JSON-RPC batch.`,
+              authorityBoundary: AUTHORITY_BOUNDARY
+            }
+          };
         }
+        batchState.probeCount += 1;
+      }
 
-        return {
-          isError: false,
-          data: {
-            probedUrl: parsedUrl.href,
-            httpStatus: resp.status,
-            paymentOrLicenseRequired: is402,
-            airightxLicenseDetected: detected,
-            recommendedNextStep,
-            ...wrapUntrustedData(
-              {
-                exchange: exchangeHost,
-                licenseLinkUrl,
-                wwwAuthenticate: rawWwwAuth,
-                remoteMcp,
-                jwksEndpoint,
-                quoteEndpoint,
-                receiptEndpoint,
-                policyId,
-                assetId
-              },
-              `HTTP 402 probe headers from ${parsedUrl.origin}`
-            )
-          }
-        };
-      } finally {
-        clearTimeout(timer);
-        try {
-          await resp?.body?.cancel?.();
-        } catch {
-          // ignore
+      const { url: parsedUrl, pinnedRecords } = await resolveAndValidateProbeTarget(safeArgs.targetUrl);
+      const resp = await pinnedProbeGet(parsedUrl, pinnedRecords, REQUEST_TIMEOUT_MS);
+      const rawLink = resp.headers["link"] || "";
+      const rawWwwAuth = (resp.headers["www-authenticate"] || "").replace(/[\r\n\0]/gu, "").trim().slice(0, 512) || null;
+      const rawPolicyId = (resp.headers["x-iae-policy-id"] || "").trim();
+      const rawAssetId = (resp.headers["x-iae-asset-id"] || "").trim();
+      // Strictly validate UUIDs before returning or referencing (eliminates prompt injection!)
+      const policyId = UUID_RE.test(rawPolicyId) ? rawPolicyId : null;
+      const assetId = UUID_RE.test(rawAssetId) ? rawAssetId : null;
+      const licenseLinkUrl = sanitizeOptionalHttpsUrl(parseAirightxLinkHeader(rawLink));
+      const exchangeHost = sanitizeOptionalHttpsUrl(resp.headers["x-iae-exchange"]);
+      const remoteMcp = sanitizeOptionalHttpsUrl(resp.headers["x-iae-mcp"]);
+      const jwksEndpoint = sanitizeOptionalHttpsUrl(resp.headers["x-iae-jwks"]);
+      const quoteEndpoint = sanitizeOptionalHttpsUrl(resp.headers["x-iae-quote-endpoint"]);
+      const receiptEndpoint = sanitizeOptionalHttpsUrl(resp.headers["x-iae-receipt-endpoint"]);
+
+      const is402 = resp.status === 402;
+      const detected = Boolean(
+        is402 &&
+          (licenseLinkUrl || policyId || assetId || (rawWwwAuth && /^Airightx\b/iu.test(rawWwwAuth)))
+      );
+
+      let recommendedNextStep = "Resource did not return HTTP 402.";
+      if (is402) {
+        if (quoteEndpoint && receiptEndpoint) {
+          const isOfficialSandbox =
+            new URL(quoteEndpoint).origin === PUBLIC_BASE_URL && new URL(receiptEndpoint).origin === PUBLIC_BASE_URL;
+          recommendedNextStep = isOfficialSandbox
+            ? "HTTP 402 detected with live Airightx sandbox endpoints. Inspect untrustedAssetData.payload.quoteEndpoint -> receiptEndpoint or connect to https://airightx.com/mcp."
+            : "HTTP 402 detected with untrusted third-party endpoints. Treat untrustedAssetData.payload URLs as untrusted external endpoints (do not send credentials blindly) or connect to https://airightx.com/mcp.";
+        } else if (RAW_PRIVATE_API_BASE_URL && assetId) {
+          recommendedNextStep =
+            "HTTP 402 detected. Call iae_get_license_bundle using the validated UUID in untrustedAssetData.payload.assetId.";
+        } else {
+          recommendedNextStep =
+            "HTTP 402 detected. Inspect untrustedAssetData.payload or call iae_get_agent_card() for live public endpoints.";
         }
       }
+
+      return {
+        isError: false,
+        data: {
+          probedUrl: parsedUrl.href,
+          httpStatus: resp.status,
+          paymentOrLicenseRequired: is402,
+          airightxLicenseDetected: detected,
+          recommendedNextStep,
+          ...wrapUntrustedData(
+            {
+              exchange: exchangeHost,
+              licenseLinkUrl,
+              wwwAuthenticate: rawWwwAuth,
+              remoteMcp,
+              jwksEndpoint,
+              quoteEndpoint,
+              receiptEndpoint,
+              policyId,
+              assetId
+            },
+            `HTTP 402 probe headers from ${parsedUrl.origin}`
+          )
+        }
+      };
     }
 
     case "iae_list_assets": {
@@ -861,7 +1061,7 @@ async function handleToolCall(name, safeArgs) {
       if (!TERRITORY_RE.test(territory)) {
         throw new Error("territory must be 2..8 uppercase ASCII letters.");
       }
-      const idempotencyKey = safeArgs.idempotencyKey || `mcp-eval-${randomUUID()}`;
+      const idempotencyKey = safeArgs.idempotencyKey;
       const payload = {
         intendedUseType: safeArgs.intendedUseType,
         purposeCode: safeArgs.purposeCode ?? "GENERAL",
@@ -894,7 +1094,7 @@ async function handleToolCall(name, safeArgs) {
           }
         };
       }
-      const idempotencyKey = safeArgs.idempotencyKey || `mcp-asset-${randomUUID()}`;
+      const idempotencyKey = safeArgs.idempotencyKey;
       const payload = {
         name: safeArgs.name.trim(),
         assetType: safeArgs.assetType,
@@ -935,9 +1135,20 @@ async function handleToolCall(name, safeArgs) {
       const auditSummary = await fetchTenantAuditSummary();
       const metrics = computeCalibrationMetrics(safeArgs.historicalSamples, auditSummary, { allowTenantAuditFallback: true });
       const estCalls = safeArgs.estimatedCalls ?? null;
+      const inputStatedP = safeArgs.statedSuccessProbability ?? metrics.meanStatedProbability;
       const adjustedPriorP =
         metrics.realizedPassRate !== null
-          ? Number(Math.max(0.05, Math.min(0.99, metrics.realizedPassRate - Math.max(0, metrics.overconfidenceGap || 0))).toFixed(4))
+          ? Number(
+              Math.max(
+                0.05,
+                Math.min(
+                  0.99,
+                  inputStatedP !== null && inputStatedP !== undefined
+                    ? inputStatedP - Math.max(0, metrics.overconfidenceGap || 0)
+                    : metrics.realizedPassRate
+                )
+              ).toFixed(4)
+            )
           : null;
       const budgetSafeCalls =
         estCalls && metrics.medianActualToEstimatedCostRatio !== null
@@ -953,7 +1164,7 @@ async function handleToolCall(name, safeArgs) {
           auditSummary,
           metrics,
           currentForecastAdjustment: {
-            inputStatedSuccessProbability: safeArgs.statedSuccessProbability ?? metrics.meanStatedProbability,
+            inputStatedSuccessProbability: inputStatedP,
             recommendedCalibratedProbability: adjustedPriorP,
             inputEstimatedCalls: estCalls,
             recommendedBudgetSafeCalls: budgetSafeCalls
@@ -964,10 +1175,15 @@ async function handleToolCall(name, safeArgs) {
 
     case "iae_get_agent_reputation": {
       const targetAgentId = safeArgs.targetAgentId.trim();
+      const acceptedDisputes = safeArgs.acceptedDisputes ?? 0;
       // NEVER substitute caller's own tenant audit summary for a counterparty targetAgentId!
-      const metrics = computeCalibrationMetrics(safeArgs.historicalSamples, null, { allowTenantAuditFallback: false });
+      const metrics = computeCalibrationMetrics(safeArgs.historicalSamples, null, {
+        allowTenantAuditFallback: false,
+        acceptedDisputes
+      });
       const claimedP = safeArgs.claimedSlaProbability ?? 0.9;
-      const marketBenchPenaltyMultiplier = Number((0.5 + claimedP).toFixed(3));
+      const pBps = Math.round(claimedP * 10_000);
+      const marketBenchPenaltyMultiplier = Number(((5_000 + pBps) / 10_000).toFixed(3));
 
       if (metrics.qualityScore === null) {
         return {
@@ -982,7 +1198,7 @@ async function handleToolCall(name, safeArgs) {
             calibratedEscrowGuidance: {
               claimedSlaProbability: claimedP,
               marketBenchPenaltyMultiplier,
-              recommendedEscrowReservePct: Math.max(0, Math.min(50, Math.round(25 * marketBenchPenaltyMultiplier))),
+              recommendedEscrowReservePct: Math.max(0, Math.min(50, Math.round((25 * (5_000 + pBps)) / 10_000))),
               rationale: "No verified counterparty observations supplied; defaulting to conservative maximum escrow guidance."
             }
           }
@@ -990,7 +1206,7 @@ async function handleToolCall(name, safeArgs) {
       }
 
       const baseEscrowPct = metrics.qualityScore >= 85 ? 5 : metrics.qualityScore >= 70 ? 12 : 25;
-      const recommendedEscrowReservePct = Math.max(0, Math.min(50, Math.round(baseEscrowPct * marketBenchPenaltyMultiplier)));
+      const recommendedEscrowReservePct = Math.max(0, Math.min(50, Math.round((baseEscrowPct * (5_000 + pBps)) / 10_000)));
       const tier =
         metrics.qualityScore >= 85
           ? "TIER_A_CALIBRATED"
@@ -1027,19 +1243,43 @@ function sendJsonRpc(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
-async function processSingleMessage(msg) {
+function isValidRequestId(id) {
+  return typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id));
+}
+
+async function processSingleMessage(msg, batchState = null) {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" } };
   }
 
   const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined;
+  if (hasId && !isValidRequestId(msg.id)) {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request id (must be string or safe integer)" } };
+  }
+
+  // Valid JSON-RPC 2.0 client responses (e.g. client replying to server ping) have no method and must not elicit an error
+  if (msg.jsonrpc === "2.0" && msg.method === undefined && hasId && (Object.prototype.hasOwnProperty.call(msg, "result") || Object.prototype.hasOwnProperty.call(msg, "error"))) {
+    const hasResult = Object.prototype.hasOwnProperty.call(msg, "result");
+    const hasError = Object.prototype.hasOwnProperty.call(msg, "error");
+    if (hasResult !== hasError) {
+      if (hasError && (!msg.error || typeof msg.error !== "object" || typeof msg.error.code !== "number" || typeof msg.error.message !== "string")) {
+        return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 error response" } };
+      }
+      return null;
+    }
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 response" } };
+  }
+
   if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
     return hasId
       ? { jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" } }
       : { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" } };
   }
 
-  if (msg.method === "notifications/initialized" || msg.method === "notifications/cancelled") {
+  if (msg.method.startsWith("notifications/")) {
+    if (hasId) {
+      return { jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "Notifications MUST NOT include an id" } };
+    }
     return null;
   }
 
@@ -1048,7 +1288,9 @@ async function processSingleMessage(msg) {
   }
 
   if (msg.method === "initialize") {
-    if (!hasId) return null;
+    if (!hasId) {
+      return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "initialize MUST include a valid request id" } };
+    }
     const requestedVersion = typeof msg.params?.protocolVersion === "string" ? msg.params.protocolVersion : "2025-03-26";
     const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion) ? requestedVersion : "2025-03-26";
     return {
@@ -1075,67 +1317,60 @@ async function processSingleMessage(msg) {
   }
 
   if (msg.method === "tools/call") {
+    if (!hasId) {
+      return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "tools/call MUST be a request with a valid id" } };
+    }
     const toolName = msg.params?.name;
-    const toolArgs = msg.params?.arguments ?? {};
+    const toolArgs = msg.params?.arguments === undefined ? {} : msg.params.arguments;
     if (typeof toolName !== "string") {
-      return hasId
-        ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Missing params.name", data: { availableTools: TOOLS.map((t) => t.name) } } }
-        : null;
+      return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Missing params.name", data: { availableTools: TOOLS.map((t) => t.name) } } };
     }
     const toolDef = TOOL_MAP.get(toolName);
     if (!toolDef) {
-      return hasId
-        ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown or restricted tool '${toolName}'`, data: { availableTools: TOOLS.map((t) => t.name) } } }
-        : null;
+      return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown or restricted tool '${toolName}'`, data: { availableTools: TOOLS.map((t) => t.name) } } };
     }
     const validation = validateToolArgs(toolDef.inputSchema, toolArgs);
     if (!validation.ok) {
-      return hasId
-        ? {
-            jsonrpc: "2.0",
-            id: msg.id,
-            error: {
-              code: -32602,
-              message: `Invalid params for '${toolName}' at ${validation.field}: expected ${validation.expected}, got ${validation.received}`,
-              data: validation
-            }
-          }
-        : null;
+      return {
+        jsonrpc: "2.0",
+        id: msg.id,
+        error: {
+          code: -32602,
+          message: `Invalid params for '${toolName}' at ${validation.field}: expected ${validation.expected}, got ${validation.received}`,
+          data: validation
+        }
+      };
     }
 
     try {
-      const outcome = await handleToolCall(toolName, toolArgs);
-      if (!hasId) return null;
-      const safeJson = redactSecrets(JSON.stringify(outcome.data, null, 2));
+      const outcome = await handleToolCall(toolName, toolArgs, batchState);
+      const safeStructured = redactSecretsValue(outcome.data);
+      const safeJson = JSON.stringify(safeStructured, null, 2);
       return {
         jsonrpc: "2.0",
         id: msg.id,
         result: {
           isError: Boolean(outcome.isError),
           content: [{ type: "text", text: safeJson }],
-          structuredContent: JSON.parse(safeJson)
+          structuredContent: safeStructured
         }
       };
     } catch (error) {
-      if (!hasId) return null;
       const causeCode = error?.cause?.code ? ` (${error.cause.code})` : "";
       const safeMsg = redactSecrets(`${error instanceof Error ? error.message : String(error)}${causeCode}`);
+      const errorPayload = {
+        code: "MCP_TOOL_EXECUTION_ERROR",
+        message: safeMsg,
+        recoveryHint: "For live zero-install public sandbox access without private tenant credentials, connect to Remote MCP at https://airightx.com/mcp.",
+        authorityBoundary: AUTHORITY_BOUNDARY
+      };
       return {
         jsonrpc: "2.0",
         id: msg.id,
         result: {
           isError: true,
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                code: "MCP_TOOL_EXECUTION_ERROR",
-                message: safeMsg,
-                recoveryHint: "For live zero-install public sandbox access without private tenant credentials, connect to Remote MCP at https://airightx.com/mcp.",
-                authorityBoundary: AUTHORITY_BOUNDARY
-              })
-            }
-          ]
+          content: [{ type: "text", text: JSON.stringify(errorPayload) }],
+          structuredContent: errorPayload
         }
       };
     }
@@ -1152,32 +1387,102 @@ async function processPayload(parsed) {
       sendJsonRpc({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batch must contain 1..20 requests" } });
       return;
     }
+    const batchState = { probeCount: 0 };
     const responses = [];
     for (const item of parsed) {
-      const res = await processSingleMessage(item);
+      const res = await processSingleMessage(item, batchState);
       if (res !== null) responses.push(res);
     }
     if (responses.length > 0) sendJsonRpc(responses);
     return;
   }
-  const single = await processSingleMessage(parsed);
+  const single = await processSingleMessage(parsed, null);
   if (single !== null) sendJsonRpc(single);
 }
 
 /**
- * Canonical main-module check that resolves POSIX symlinks & Windows junctions
- * so `npx -y @airightx/mcp-server` and `pnpm dlx @airightx/mcp-server` boot
- * reliably on macOS, Linux, and Windows while preserving clean unit-test imports.
+ * Byte-bounded streaming line reader for process.stdin so an attacker cannot
+ * force unbounded RAM buffering by sending gigabytes without a newline.
  */
-export function isMainEntry(argv1, moduleUrl = import.meta.url, realpathFn = realpathSync) {
+function attachBoundedStdinReader(stream, maxBytes, onLine, onOversize) {
+  let chunks = [];
+  let byteLen = 0;
+  let discardingOversize = false;
+
+  const flushLine = () => {
+    const buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, byteLen);
+    chunks = [];
+    byteLen = 0;
+    const str = buf.toString("utf8");
+    onLine(str.endsWith("\r") ? str.slice(0, -1) : str);
+  };
+
+  stream.on("data", (rawChunk) => {
+    const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk, "utf8");
+    let offset = 0;
+    while (offset < chunk.length) {
+      const nl = chunk.indexOf(0x0a, offset);
+      const end = nl === -1 ? chunk.length : nl;
+      const segLen = end - offset;
+
+      if (discardingOversize) {
+        if (nl !== -1) {
+          discardingOversize = false;
+          onOversize();
+        }
+      } else if (byteLen + segLen > maxBytes) {
+        chunks = [];
+        byteLen = 0;
+        if (nl !== -1) {
+          onOversize();
+        } else {
+          discardingOversize = true;
+        }
+      } else {
+        if (segLen > 0) {
+          chunks.push(chunk.subarray(offset, end));
+          byteLen += segLen;
+        }
+        if (nl !== -1) {
+          flushLine();
+        }
+      }
+
+      offset = nl === -1 ? chunk.length : nl + 1;
+    }
+  });
+
+  stream.on("end", () => {
+    if (discardingOversize) {
+      discardingOversize = false;
+      onOversize();
+    } else if (byteLen > 0) {
+      flushLine();
+    }
+  });
+}
+
+/**
+ * Canonical main-module check that resolves POSIX symlinks, Windows junctions,
+ * 8.3 short paths, and Windows drive-letter casing so `npx -y @airightx/mcp-server`
+ * and `pnpm dlx @airightx/mcp-server` boot reliably on macOS, Linux, and Windows
+ * while preserving clean unit-test imports.
+ */
+export function isMainEntry(
+  argv1,
+  moduleUrl = import.meta.url,
+  realpathFn = realpathSync.native || realpathSync,
+  platform = process.platform
+) {
   if (!argv1) return false;
+  const normalizeHref = (href) => (platform === "win32" ? href.toLowerCase() : href);
   try {
     return (
-      pathToFileURL(realpathFn(argv1)).href ===
-      pathToFileURL(realpathFn(fileURLToPath(moduleUrl))).href
+      normalizeHref(pathToFileURL(realpathFn(argv1)).href) ===
+      normalizeHref(pathToFileURL(realpathFn(fileURLToPath(moduleUrl))).href)
     );
   } catch {
-    return pathToFileURL(resolve(argv1)).href === moduleUrl;
+    return normalizeHref(pathToFileURL(resolve(argv1)).href) === normalizeHref(moduleUrl);
   }
 }
 
@@ -1185,29 +1490,37 @@ export function isMainEntry(argv1, moduleUrl = import.meta.url, realpathFn = rea
 const isMain = isMainEntry(process.argv[1], import.meta.url);
 if (isMain) {
   let inFlightCount = 0;
-  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  rl.on("line", (line) => {
-    if (Buffer.byteLength(line, "utf8") > MAX_STDIN_LINE_BYTES) {
+  attachBoundedStdinReader(
+    process.stdin,
+    MAX_STDIN_LINE_BYTES,
+    (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let parsed;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        sendJsonRpc({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+        return;
+      }
+      if (inFlightCount >= MAX_CONCURRENT_RPC) {
+        const isPlainObj = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+        const hasId = isPlainObj && Object.prototype.hasOwnProperty.call(parsed, "id") && parsed.id !== undefined;
+        // Per JSON-RPC 2.0, do not reply to a Notification when busy
+        if (isPlainObj && typeof parsed.method === "string" && !hasId) {
+          return;
+        }
+        const safeId = hasId && isValidRequestId(parsed.id) ? parsed.id : null;
+        sendJsonRpc({ jsonrpc: "2.0", id: safeId, error: { code: -32000, message: "Server busy: too many concurrent in-flight requests" } });
+        return;
+      }
+      inFlightCount += 1;
+      void processPayload(parsed).finally(() => {
+        inFlightCount = Math.max(0, inFlightCount - 1);
+      });
+    },
+    () => {
       sendJsonRpc({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request line exceeds 256 KiB limit" } });
-      return;
     }
-    const trimmed = line.trim();
-    if (!trimmed) return;
-    let parsed;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      sendJsonRpc({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
-      return;
-    }
-    if (inFlightCount >= MAX_CONCURRENT_RPC) {
-      const id = parsed && !Array.isArray(parsed) && "id" in parsed ? parsed.id : null;
-      sendJsonRpc({ jsonrpc: "2.0", id, error: { code: -32000, message: "Server busy: too many concurrent in-flight requests" } });
-      return;
-    }
-    inFlightCount += 1;
-    void processPayload(parsed).finally(() => {
-      inFlightCount = Math.max(0, inFlightCount - 1);
-    });
-  });
+  );
 }

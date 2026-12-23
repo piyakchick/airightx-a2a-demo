@@ -15,7 +15,7 @@
     "organization": "AI Right Exchange (airightx.com)",
     "url": "https://airightx.com"
   },
-  "version": "0.2.2",
+  "version": "0.2.4",
   "additionalInterfaces": [
     {
       "transport": "streamable-http",
@@ -44,8 +44,8 @@
     "idempotencyRequiredOnMutations": true,
     "cryptographicReceipts": "ED25519_DOMAIN_SEPARATED_V1",
     "http402LicenseDiscovery": true,
-    "mcpServerPackage": "@airightx/mcp-server@0.2.2",
-    "gate402Package": "@airightx/gate-402@0.2.1"
+    "mcpServerPackage": "@airightx/mcp-server@0.2.4",
+    "gate402Package": "@airightx/gate-402@0.2.2"
   },
   "securitySchemes": {
     "sandboxPublic": {
@@ -82,7 +82,7 @@
     {
       "id": "remote-mcp-tools",
       "name": "Zero-Install Remote Streamable HTTP MCP Server (8 Tools)",
-      "description": "Invoke 8 schema-validated read-only MCP tools over JSON-RPC 2.0 at https://airightx.com/mcp.",
+      "description": "Invoke 8 schema-validated read-only MCP tools over JSON-RPC 2.0 at https://airightx.com/mcp, including HTTP 402 probing, BigInt LRM clearing, SHA-256 quote pinning, gate-402 snippet generation, and Ed25519 verification.",
       "tags": ["mcp", "lrm-clearing", "gate-402", "calibration"],
       "endpoints": [
         "POST https://airightx.com/mcp",

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AI Right Exchange (airightx.com) Public Sandbox & Discovery API",
-    "version": "0.2.2",
-    "summary": "Live Cloudflare Workers ($0/mo) public sandbox: Remote Streamable HTTP MCP, closed-loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 unlock with SQLite Durable Object idempotency/quota, JWKS verifier, and @airightx/gate-402 machine spec.",
+    "version": "0.2.4",
+    "summary": "Live Cloudflare Workers ($0/mo) public sandbox: Remote Streamable HTTP MCP, closed-loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 unlock with SQLite Durable Object idempotency/quota, JWKS verifier, and @airightx/gate-402@0.2.2 machine spec.",
     "description": "Every endpoint listed in this specification is 100% live on https://airightx.com (Cloudflare Workers Free Tier + SQLite Durable Objects). Phase A non-binding simulation boundary: platformFeePercent=0, legalAuthority=false, financialAuthority=false, payoutEligible=false. Planned private multi-tenant /v1/* clearing APIs (api.airightx.com) are not publicly deployed yet and are intentionally excluded from this live OpenAPI contract.",
     "contact": {
       "name": "AI Right Exchange Operator",
@@ -59,17 +59,49 @@
           "405": { "description": "SSE stream not supported on stateless Streamable HTTP MCP" }
         }
       },
+      "delete": {
+        "operationId": "deleteRemoteMcpSession",
+        "summary": "Stateless Streamable HTTP MCP Session Termination (204 No Content)",
+        "responses": {
+          "204": { "description": "Acknowledged stateless MCP session termination (no server-side session stored)" }
+        }
+      },
       "post": {
         "operationId": "invokeRemoteMcpJsonRpc",
-        "summary": "Invoke Remote Streamable HTTP MCP Server (JSON-RPC 2.0, 8 Tools)",
+        "summary": "Invoke Remote Streamable HTTP MCP Server (JSON-RPC 2.0, MCP 2025-03-26, 8 Tools)",
+        "parameters": [
+          {
+            "name": "MCP-Protocol-Version",
+            "in": "header",
+            "required": false,
+            "description": "Optional MCP protocol version header (2025-03-26 or 2024-11-05).",
+            "schema": { "type": "string", "enum": ["2025-03-26", "2024-11-05"] }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "description": "Browser Origin header; null or malformed origins are rejected with HTTP 403.",
+            "schema": { "type": "string" }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "type": "object" } } }
         },
         "responses": {
-          "200": { "description": "JSON-RPC 2.0 response object or batch array" },
+          "200": {
+            "description": "JSON-RPC 2.0 response object or batch array",
+            "headers": {
+              "MCP-Protocol-Version": { "schema": { "type": "string", "example": "2025-03-26" } }
+            }
+          },
           "202": { "description": "Accepted JSON-RPC notification or client response" },
-          "400": { "description": "Parse error or invalid JSON-RPC request" }
+          "400": { "description": "Parse error or invalid JSON-RPC request" },
+          "403": { "description": "Forbidden or malformed Origin header" },
+          "406": { "description": "Not Acceptable (Accept header rejects application/json)" },
+          "413": { "description": "Payload Too Large (> 64 KiB)" },
+          "415": { "description": "Unsupported Media Type (Content-Type must be application/json)" }
         }
       }
     },
@@ -90,7 +122,10 @@
           "200": {
             "description": "Unlocked Phase A synthetic feed (decrements receipt callCount quota atomically)",
             "headers": {
-              "X-IAE-Receipt-Verified": { "schema": { "type": "string" } },
+              "X-Airightx-Mode": { "schema": { "type": "string", "example": "enforce" } },
+              "X-IAE-Receipt-Verified": { "schema": { "type": "string", "example": "true" } },
+              "X-IAE-Verified-Kid": { "schema": { "type": "string" } },
+              "X-IAE-Verified-Quote-Id": { "schema": { "type": "string", "format": "uuid" } },
               "X-IAE-Quota-Remaining": { "schema": { "type": "integer" } }
             },
             "content": { "application/json": { "schema": { "type": "object" } } }
@@ -100,6 +135,8 @@
             "headers": {
               "Link": { "schema": { "type": "string" } },
               "WWW-Authenticate": { "schema": { "type": "string" } },
+              "X-Airightx-Mode": { "schema": { "type": "string", "example": "enforce" } },
+              "X-IAE-Receipt-Error": { "schema": { "type": "string" } },
               "X-IAE-Exchange": { "schema": { "type": "string" } },
               "X-IAE-MCP": { "schema": { "type": "string" } },
               "X-IAE-JWKS": { "schema": { "type": "string" } },
@@ -117,6 +154,10 @@
       "post": {
         "operationId": "createSandboxSignedQuote",
         "summary": "Mint a Domain-Separated Ed25519 Signed Sandbox Quote",
+        "parameters": [
+          { "name": "X-Tenant-Id", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 64 } },
+          { "name": "X-Agent-Id", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 64 } }
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -126,7 +167,9 @@
                 "properties": {
                   "assetCode": { "type": "string", "default": "SEMI-HBM4-SUPPLY" },
                   "callCount": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 10 },
-                  "territory": { "type": "string", "default": "US" }
+                  "territory": { "type": "string", "default": "US" },
+                  "tenantId": { "type": "string", "maxLength": 64 },
+                  "buyerAgentId": { "type": "string", "maxLength": 64 }
                 }
               }
             }
@@ -135,7 +178,9 @@
         "responses": {
           "201": { "description": "Signed AIRIGHTX_QUOTE_V1 envelope with quoteSignature and policySnapshotHash" },
           "400": { "description": "Invalid parameters" },
-          "404": { "description": "Unknown assetCode" }
+          "404": { "description": "Unknown assetCode" },
+          "405": { "description": "Method Not Allowed (POST required)" },
+          "413": { "description": "Payload Too Large (> 16 KiB)" }
         }
       }
     },
@@ -165,11 +210,20 @@
           }
         },
         "responses": {
-          "201": { "description": "Signed AIRIGHTX_USAGE_RECEIPT_V1 + base64url receiptHeader (Idempotent-Replayed header set)" },
+          "201": {
+            "description": "Signed AIRIGHTX_USAGE_RECEIPT_V1 + base64url receiptHeader",
+            "headers": {
+              "Idempotent-Replayed": { "schema": { "type": "string", "enum": ["true", "false"] } }
+            }
+          },
           "400": { "description": "Missing Idempotency-Key or signed quote fields" },
           "403": { "description": "Tenant mismatch or invalid quote signature" },
+          "404": { "description": "UNKNOWN_ASSET_OR_POLICY" },
+          "405": { "description": "Method Not Allowed (POST required)" },
           "409": { "description": "POLICY_SNAPSHOT_MISMATCH, IDEMPOTENCY_PAYLOAD_MISMATCH, or QUOTE_ALREADY_CONSUMED" },
-          "410": { "description": "QUOTE_EXPIRED" }
+          "410": { "description": "QUOTE_EXPIRED" },
+          "413": { "description": "Payload Too Large (> 32 KiB)" },
+          "429": { "description": "LEDGER_CAPACITY_EXCEEDED (per-tenant active sandbox quota full)" }
         }
       }
     },
@@ -188,11 +242,32 @@
         "summary": "Verify a Domain-Separated Ed25519 Usage Receipt",
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "type": "object" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["receipt"],
+                "properties": {
+                  "receipt": {
+                    "oneOf": [
+                      { "type": "object" },
+                      { "type": "string", "description": "Compact base64url X-IAE-License-Receipt header" }
+                    ]
+                  },
+                  "expectedAudience": { "type": "string", "maxLength": 128 },
+                  "expectedPolicyId": { "type": "string", "format": "uuid" },
+                  "expectedAssetId": { "type": "string", "format": "uuid" },
+                  "publicJwk": { "type": "object", "description": "Optional caller-supplied Ed25519 public JWK (returns trustedByAirightx: false)" }
+                }
+              }
+            }
+          }
         },
         "responses": {
-          "200": { "description": "Verification verdict including trustAnchor ('airightx-jwks' vs 'caller-supplied-untrusted-jwk')" },
-          "400": { "description": "Invalid JSON body" }
+          "200": { "description": "Verification verdict including trustAnchor ('airightx-jwks', 'airightx-sample-fixture-only', or 'caller-supplied-untrusted-jwk')" },
+          "400": { "description": "Invalid JSON body or invalid verification options" },
+          "405": { "description": "Method Not Allowed (POST required)" },
+          "413": { "description": "Payload Too Large (> 32 KiB)" }
         }
       }
     },
@@ -206,7 +281,7 @@
     "/publishers.json": {
       "get": {
         "operationId": "getGate402PublisherSpec",
-        "summary": "Retrieve @airightx/gate-402 Machine Spec & Default Snippets",
+        "summary": "Retrieve @airightx/gate-402@0.2.2 Machine Spec & Default Snippets",
         "responses": { "200": { "description": "Machine-readable gate-402 spec JSON" } }
       }
     },
@@ -215,11 +290,20 @@
         "operationId": "estimateHypotheticalBotTraffic",
         "summary": "Hypothetical AI Bot Traffic Scenario Calculator (Phase A Actual Payout: $0.00)",
         "parameters": [
-          { "name": "monthlyBotRequests", "in": "query", "schema": { "type": "integer", "default": 50000 } },
-          { "name": "contentTier", "in": "query", "schema": { "type": "string", "default": "specialist_research" } },
-          { "name": "captureRatePct", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 100, "default": 35 } }
+          { "name": "monthlyBotRequests", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 1000000000, "default": 50000 } },
+          {
+            "name": "contentTier",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["specialist_research", "regulatory_compliance", "api_skill_tool", "technical_docs"],
+              "default": "specialist_research"
+            }
+          },
+          { "name": "captureRatePct", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 100, "default": 35 } },
+          { "name": "ratePer1kUsd", "in": "query", "schema": { "type": "number", "minimum": 0, "maximum": 10000 } }
         ],
-        "responses": { "200": { "description": "Hypothetical scenario JSON" } }
+        "responses": { "200": { "description": "Hypothetical scenario JSON (BigInt micro-dollar arithmetic)" } }
       }
     },
     "/api/metrics/public": {
@@ -237,7 +321,7 @@
           { "name": "score", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 100, "default": 0 } },
           { "name": "label", "in": "query", "schema": { "type": "string", "maxLength": 24, "default": "self-reported demo" } }
         ],
-        "responses": { "200": { "description": "SVG badge image", "content": { "image/svg+xml": { "schema": { "type": "string" } } } } }
+        "responses": { "200": { "description": "SVG badge image (WCAG AA palette, sandbox CSP)", "content": { "image/svg+xml": { "schema": { "type": "string" } } } } }
       }
     },
     "/llms.txt": {

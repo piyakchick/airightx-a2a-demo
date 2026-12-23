@@ -1,23 +1,26 @@
 /**
- * @airightx/gate-402 v0.2.1 — Zero-Dependency Fail-Closed HTTP 402 License Gate & Ed25519 Receipt/Quote Verifier
+ * @airightx/gate-402 v0.2.2 — Zero-Dependency Fail-Closed HTTP 402 License Gate & Ed25519 Receipt/Quote Verifier
  *
  * Security invariants enforced by default:
  *   1. Cryptographic domain separation: quotes ("AIRIGHTX_QUOTE_V1\0") and usage receipts
  *      ("AIRIGHTX_USAGE_RECEIPT_V1\0") cannot be cross-presented (Quote-as-Receipt & Receipt-as-Quote blocked).
  *   2. Recursive RFC 8785 (JCS) canonicalization rejecting "__proto__", "constructor", "prototype",
  *      non-finite numbers, and >16 KiB serialized payloads (string or pre-parsed object).
- *   3. Mandatory receipt.kid + receipt.alg === "EdDSA" + post-lookup revokedKids & sample-key isolation
- *      (zero silent fallback to first JWKS key or static sandbox key).
- *   4. Strict RFC 3339 UTC timestamp validation for issuedAt and expiresAt with finite clock skew bounds.
- *   5. Path canonicalization before prefix matching (blocks .., //, %61, and case-insensitive Express bypasses).
- *   6. Hardened fetchCachedJwks: HTTPS-only (opt-in localhost for tests), redirect:"manual", 5s AbortController,
- *      64 KiB cap, bounded cache + in-flight deduplication, and bounded key-rotation refresh on UNKNOWN_SIGNING_KEY.
- *   7. Safe JSON.stringify code generation in generateGateSnippet (zero JS/header injection).
+ *   3. Mandatory receipt.kid === payload.kid + receipt.alg === "EdDSA" + revokedKids & sample-key isolation
+ *      + canonical base64url validation (zero padding-bit malleability).
+ *   4. Strict calendar-validated RFC 3339 UTC timestamps for mandatory issuedAt and expiresAt with finite skew.
+ *   5. Fail-closed path canonicalization rejecting %2f/%5c, dot-segment traversal (., ..), and Express absolute-form bypasses,
+ *      with strict segment-boundary prefix matching.
+ *   6. Fail-closed enforce-mode binding: requires explicit expectedAudience, policyId, and assetId (blocks $0 free-receipt replay),
+ *      and pre-validates receipt envelopes locally BEFORE fetching remote JWKS.
+ *   7. Hardened fetchCachedJwks: HTTPS-only (opt-in localhost for tests), redirect:"manual", 5s AbortController,
+ *      64 KiB cap, bounded cache + in-flight deduplication, and failure-safe key-rotation cooldown.
+ *   8. Safe JSON.stringify code generation in generateGateSnippet (zero JS/header injection).
  *
  * Phase A Authority Boundary: platformFeePercent=0, legalAuthority=false, financialAuthority=false, payoutEligible=false.
  */
 
-export const GATE_402_VERSION = "0.2.1";
+export const GATE_402_VERSION = "0.2.2";
 export const QUOTE_SIGNING_DOMAIN = "AIRIGHTX_QUOTE_V1\0";
 export const RECEIPT_SIGNING_DOMAIN = "AIRIGHTX_USAGE_RECEIPT_V1\0";
 export const DEFAULT_JWKS_URL = "https://airightx.com/.well-known/jwks.json";
@@ -27,12 +30,26 @@ const MAX_JWKS_CACHE_ENTRIES = 50;
 const FORCE_REFRESH_COOLDOWN_MS = 15_000;
 const MAX_CANONICAL_DEPTH = 16;
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/iu;
 const PREFIX_RE = /^\/[A-Za-z0-9._~:/-]{0,63}$/u;
 const UNPADDED_BASE64URL_RE = /^[A-Za-z0-9_-]+$/u;
-const RFC3339_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u;
+const RFC3339_UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?Z$/u;
+const ENCODED_SLASH_RE = /%(?:2f|5c)/iu;
+const PERCENT_SEQ_RE = /%[0-9a-f]{2}/iu;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const DEFAULT_EXCLUDED_PREFIXES = Object.freeze([
+  "/.well-known/",
+  "/robots.txt",
+  "/sitemap.xml",
+  "/llms.txt",
+  "/llms-full.txt",
+  "/favicon.ico",
+  "/favicon.svg",
+  "/favicon-16x16.png",
+  "/favicon-32x32.png",
+  "/apple-touch-icon.png"
+]);
 
 export const PHASE_A_BOUNDARY = Object.freeze({
   environment: "phase-a-public-sandbox",
@@ -59,9 +76,6 @@ export const AIRIGHTX_PHASE_A_SAMPLE_JWKS = Object.freeze({
     })
   ]
 });
-
-// Backward-compatible alias for offline sample verification demos (NOT used as silent enforce-mode fallback)
-export const AIRIGHTX_PHASE_A_PUBLIC_JWKS = AIRIGHTX_PHASE_A_SAMPLE_JWKS;
 
 export const AIRIGHTX_PHASE_A_GOLDEN_RECEIPT = Object.freeze({
   kid: "airightx-phase-a-sample-ed25519-v2",
@@ -117,7 +131,7 @@ export function clearJwksCache(jwksUrl = null) {
   }
 }
 
-function bytesToBase64Url(bytes) {
+export function bytesToBase64Url(bytes) {
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin).replace(/\+/gu, "-").replace(/\//gu, "_").replace(/=+$/u, "");
@@ -134,6 +148,10 @@ function base64UrlToUint8ArrayStrict(b64u) {
   const bin = atob(clean + pad);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  // Reject non-canonical trailing padding bits (eliminates 16 malleable encodings on 64-byte signatures)
+  if (bytesToBase64Url(out) !== b64u) {
+    throw new Error("NON_CANONICAL_BASE64URL");
+  }
   return out;
 }
 
@@ -249,7 +267,7 @@ export function canonicalizeReceiptPayload(payload) {
   return canonical;
 }
 
-async function sha256HexBytes(bytes) {
+export async function sha256HexBytes(bytes) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -275,7 +293,7 @@ function validateJwksUrl(jwksUrl, allowInsecureLocalhost = false) {
   throw new Error("JWKS_HTTPS_REQUIRED");
 }
 
-async function readBoundedText(response, maxBytes) {
+export async function readBoundedText(response, maxBytes) {
   const contentLength = Number(response.headers.get("content-length") || 0);
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     await response.body?.cancel?.();
@@ -339,7 +357,6 @@ export async function fetchCachedJwks(
     if (cached && now - lastForced < FORCE_REFRESH_COOLDOWN_MS) {
       return cached.jwks;
     }
-    jwksForceRefreshAt.set(normalizedUrl, now);
   }
 
   const inFlight = jwksInFlight.get(normalizedUrl);
@@ -370,9 +387,16 @@ export async function fetchCachedJwks(
       }
       if (jwksCache.size >= MAX_JWKS_CACHE_ENTRIES && !jwksCache.has(normalizedUrl)) {
         const oldestKey = jwksCache.keys().next().value;
-        if (oldestKey) jwksCache.delete(oldestKey);
+        if (oldestKey) {
+          jwksCache.delete(oldestKey);
+          jwksForceRefreshAt.delete(oldestKey);
+        }
       }
-      jwksCache.set(normalizedUrl, { fetchedAt: Date.now(), jwks });
+      const fetchedAt = Date.now();
+      jwksCache.set(normalizedUrl, { fetchedAt, jwks });
+      if (opts.forceRefresh) {
+        jwksForceRefreshAt.set(normalizedUrl, fetchedAt);
+      }
       return jwks;
     } finally {
       clearTimeout(timer);
@@ -385,9 +409,30 @@ export async function fetchCachedJwks(
 }
 
 function parseStrictRfc3339Utc(value) {
-  if (typeof value !== "string" || !RFC3339_UTC_RE.test(value)) return NaN;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : NaN;
+  if (typeof value !== "string") return NaN;
+  const match = RFC3339_UTC_RE.exec(value);
+  if (!match) return NaN;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const msPart = match[7] ? Number(match[7].padEnd(3, "0")) : 0;
+  const ms = Date.UTC(year, month - 1, day, hour, minute, second, msPart);
+  if (!Number.isFinite(ms)) return NaN;
+  const d = new Date(ms);
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() + 1 !== month ||
+    d.getUTCDate() !== day ||
+    d.getUTCHours() !== hour ||
+    d.getUTCMinutes() !== minute ||
+    d.getUTCSeconds() !== second
+  ) {
+    return NaN;
+  }
+  return ms;
 }
 
 async function verifySignedEnvelopeCore(envelopeOrHeader, jwksOrJwk, options, expectedDomain, expectedKind) {
@@ -494,11 +539,12 @@ async function verifySignedEnvelopeCore(envelopeOrHeader, jwksOrJwk, options, ex
     }
   }
 
-  if (payload.kid !== undefined && payload.kid !== targetKid) {
+  // Mandatory kid binding inside signed payload (blocks revoked-kid aliasing across duplicate x keys)
+  if (typeof payload.kid !== "string" || payload.kid !== targetKid) {
     return {
       verified: false,
       reason: "KID_BINDING_MISMATCH",
-      message: "Envelope kid does not match signed payload.kid.",
+      message: "Signed payload.kid must be present and strictly match envelope kid.",
       kid: targetKid,
       computedPayloadSha256,
       authorityBoundary: PHASE_A_BOUNDARY
@@ -536,18 +582,6 @@ async function verifySignedEnvelopeCore(envelopeOrHeader, jwksOrJwk, options, ex
       reason: "UNKNOWN_SIGNING_KEY",
       message: `No matching Ed25519 signature JWK found for kid='${targetKid}'.`,
       kid: targetKid,
-      computedPayloadSha256,
-      authorityBoundary: PHASE_A_BOUNDARY
-    };
-  }
-
-  // Post-lookup revocation check against resolved JWK kid
-  if (revokedKids.includes(jwk.kid)) {
-    return {
-      verified: false,
-      reason: "REVOKED_SIGNING_KEY",
-      message: `Resolved signing key kid='${jwk.kid}' has been revoked.`,
-      kid: jwk.kid,
       computedPayloadSha256,
       authorityBoundary: PHASE_A_BOUNDARY
     };
@@ -632,29 +666,36 @@ async function verifySignedEnvelopeCore(envelopeOrHeader, jwksOrJwk, options, ex
     };
   }
 
-  let issuedAtMs = null;
-  if (payload.issuedAt !== undefined) {
-    issuedAtMs = parseStrictRfc3339Utc(payload.issuedAt);
-    if (!Number.isFinite(issuedAtMs)) {
-      return {
-        verified: false,
-        reason: "INVALID_ISSUED_AT",
-        message: "Payload issuedAt must be a strict RFC 3339 UTC timestamp (YYYY-MM-DDTHH:mm:ssZ).",
-        kid: jwk.kid,
-        computedPayloadSha256,
-        authorityBoundary: PHASE_A_BOUNDARY
-      };
-    }
-    if (issuedAtMs > nowMs + maxSkewMs) {
-      return {
-        verified: false,
-        reason: "RECEIPT_NOT_YET_VALID",
-        message: "Artifact issuedAt timestamp is in the future beyond allowed clock skew.",
-        kid: jwk.kid,
-        computedPayloadSha256,
-        authorityBoundary: PHASE_A_BOUNDARY
-      };
-    }
+  if (payload.issuedAt === undefined) {
+    return {
+      verified: false,
+      reason: "MISSING_ISSUED_AT",
+      message: "Payload must include a strict RFC 3339 UTC issuedAt timestamp.",
+      kid: jwk.kid,
+      computedPayloadSha256,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+  const issuedAtMs = parseStrictRfc3339Utc(payload.issuedAt);
+  if (!Number.isFinite(issuedAtMs)) {
+    return {
+      verified: false,
+      reason: "INVALID_ISSUED_AT",
+      message: "Payload issuedAt must be a strict RFC 3339 UTC timestamp (YYYY-MM-DDTHH:mm:ssZ).",
+      kid: jwk.kid,
+      computedPayloadSha256,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+  if (issuedAtMs > nowMs + maxSkewMs) {
+    return {
+      verified: false,
+      reason: "RECEIPT_NOT_YET_VALID",
+      message: "Artifact issuedAt timestamp is in the future beyond allowed clock skew.",
+      kid: jwk.kid,
+      computedPayloadSha256,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
   }
 
   const requireExpiry = options.requireExpiry !== false;
@@ -725,30 +766,64 @@ async function verifySignedEnvelopeCore(envelopeOrHeader, jwksOrJwk, options, ex
     }
   }
 
-  if (options.expectedPolicyId && payload.policyId !== options.expectedPolicyId) {
-    return {
-      verified: false,
-      reason: "POLICY_MISMATCH",
-      message: "Artifact policyId does not match required policyId.",
-      kid: jwk.kid,
-      computedPayloadSha256,
-      authorityBoundary: PHASE_A_BOUNDARY
-    };
+  if (options.expectedPolicyId !== undefined) {
+    if (typeof options.expectedPolicyId !== "string" || !options.expectedPolicyId.trim()) {
+      return {
+        verified: false,
+        reason: "INVALID_VERIFIER_OPTIONS",
+        message: "expectedPolicyId must be a non-empty string when provided.",
+        kid: jwk.kid,
+        computedPayloadSha256,
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+    }
+    if (payload.policyId !== options.expectedPolicyId.trim()) {
+      return {
+        verified: false,
+        reason: "POLICY_MISMATCH",
+        message: "Artifact policyId does not match required policyId.",
+        kid: jwk.kid,
+        computedPayloadSha256,
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+    }
   }
 
-  if (options.expectedAssetId && payload.assetId !== options.expectedAssetId) {
-    return {
-      verified: false,
-      reason: "ASSET_MISMATCH",
-      message: "Artifact assetId does not match required assetId.",
-      kid: jwk.kid,
-      computedPayloadSha256,
-      authorityBoundary: PHASE_A_BOUNDARY
-    };
+  if (options.expectedAssetId !== undefined) {
+    if (typeof options.expectedAssetId !== "string" || !options.expectedAssetId.trim()) {
+      return {
+        verified: false,
+        reason: "INVALID_VERIFIER_OPTIONS",
+        message: "expectedAssetId must be a non-empty string when provided.",
+        kid: jwk.kid,
+        computedPayloadSha256,
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+    }
+    if (payload.assetId !== options.expectedAssetId.trim()) {
+      return {
+        verified: false,
+        reason: "ASSET_MISMATCH",
+        message: "Artifact assetId does not match required assetId.",
+        kid: jwk.kid,
+        computedPayloadSha256,
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+    }
   }
 
-  if (options.expectedAudience) {
-    const expectedAud = String(options.expectedAudience).toLowerCase();
+  if (options.expectedAudience !== undefined) {
+    if (typeof options.expectedAudience !== "string" || !options.expectedAudience.trim()) {
+      return {
+        verified: false,
+        reason: "INVALID_VERIFIER_OPTIONS",
+        message: "expectedAudience must be a non-empty hostname string when provided.",
+        kid: jwk.kid,
+        computedPayloadSha256,
+        authorityBoundary: PHASE_A_BOUNDARY
+      };
+    }
+    const expectedAud = options.expectedAudience.trim().toLowerCase();
     const actualAud = String(payload.audience || "").toLowerCase();
     if (actualAud !== expectedAud) {
       return {
@@ -865,27 +940,37 @@ export function estimateMissedAgentRevenue({
   customRatePer1kUsd = null,
   captureRatePct = 35
 } = {}) {
-  const rawReqs = Number(monthlyBotRequests);
+  const rawReqs =
+    monthlyBotRequests === null || monthlyBotRequests === undefined || monthlyBotRequests === ""
+      ? 50_000
+      : Number(monthlyBotRequests);
   const reqs = Number.isFinite(rawReqs) ? Math.max(0, Math.min(100_000_000, Math.round(rawReqs))) : 0;
+  const resolvedTier = Object.prototype.hasOwnProperty.call(DEFAULT_RATE_PER_1K_USD, contentTier)
+    ? contentTier
+    : "specialist_research";
   const parsedCustomRate = customRatePer1kUsd === null || customRatePer1kUsd === undefined || customRatePer1kUsd === ""
     ? NaN
     : Number(customRatePer1kUsd);
   const rate = Number.isFinite(parsedCustomRate) && parsedCustomRate >= 0
     ? Math.min(10_000, parsedCustomRate)
-    : (DEFAULT_RATE_PER_1K_USD[contentTier] ?? DEFAULT_RATE_PER_1K_USD.specialist_research);
+    : DEFAULT_RATE_PER_1K_USD[resolvedTier];
 
   const rawCapture = captureRatePct === null || captureRatePct === undefined || captureRatePct === ""
     ? 35
     : Number(captureRatePct);
   const safeCapturePct = Number.isFinite(rawCapture) ? Math.max(0, Math.min(100, Math.round(rawCapture))) : 35;
 
-  const grossMonthlyCents = Math.round((reqs * Math.round(rate * 100)) / 1000);
-  const addressableMonthlyCents = Math.round((grossMonthlyCents * safeCapturePct) / 100);
+  // Exact BigInt micro-dollar arithmetic (avoids sub-cent truncation on rates < $0.005/1k and float halfway bias)
+  const rateMicros = BigInt(Math.round(rate * 1_000_000));
+  const reqsBig = BigInt(reqs);
+  const captureBig = BigInt(safeCapturePct);
+  const grossMonthlyCents = Number((reqsBig * rateMicros + 5_000_000n) / 10_000_000n);
+  const addressableMonthlyCents = Number((reqsBig * rateMicros * captureBig + 500_000_000n) / 1_000_000_000n);
   const addressableAnnualCents = addressableMonthlyCents * 12;
 
   return {
     monthlyBotRequests: reqs,
-    contentTier,
+    contentTier: resolvedTier,
     ratePer1kRequestsUsd: rate,
     assumedLicensedCapturePct: safeCapturePct,
     phaseAActualPayoutUsd: 0,
@@ -908,44 +993,44 @@ function sanitizeHeaderParam(value, maxLen = 256) {
 
 /**
  * Canonicalize and validate an incoming request pathname before prefix checks.
- * Rejects null bytes, backslashes, malformed percent-encoding, and dot-segment traversal.
+ * Fails closed on non-root paths, null bytes, backslashes, encoded slashes (%2f/%5c),
+ * malformed/multi-layered percent-encoding, and dot-segment traversal (., ..).
  */
 export function normalizeGatePathname(rawPathname = "/") {
-  const withoutQuery = String(rawPathname || "/").split(/[?#]/u)[0];
-  if (!withoutQuery || /[\0\\\r\n]/u.test(withoutQuery)) {
+  const withoutQuery = String(rawPathname ?? "/").split(/[?#]/u)[0];
+  if (!withoutQuery || !withoutQuery.startsWith("/") || /[\0\\\r\n]/u.test(withoutQuery) || ENCODED_SLASH_RE.test(withoutQuery)) {
     return { ok: false, reason: "INVALID_PATH", pathname: "/" };
   }
   let decoded = withoutQuery;
+  let decodePasses = 0;
   for (let pass = 0; pass < 2; pass++) {
     try {
       const next = decodeURIComponent(decoded);
       if (next === decoded) break;
       decoded = next;
+      decodePasses += 1;
     } catch {
       return { ok: false, reason: "INVALID_PATH_ENCODING", pathname: "/" };
     }
-    if (/[\0\\\r\n]/u.test(decoded)) {
+    if (/[\0\\\r\n]/u.test(decoded) || ENCODED_SLASH_RE.test(decoded)) {
       return { ok: false, reason: "INVALID_PATH", pathname: "/" };
     }
+  }
+  if (decodePasses === 2 && PERCENT_SEQ_RE.test(decoded)) {
+    return { ok: false, reason: "INVALID_PATH_ENCODING", pathname: "/" };
   }
   const collapsed = decoded.replace(/\/{2,}/gu, "/");
   const segments = collapsed.split("/");
   const resolved = [];
-  let hadDotTraversal = false;
   for (const seg of segments) {
-    if (seg === "" || seg === ".") {
-      if (seg === ".") hadDotTraversal = true;
-      continue;
-    }
-    if (seg === "..") {
-      hadDotTraversal = true;
-      resolved.pop();
-      continue;
+    if (seg === "") continue;
+    if (seg === "." || seg === "..") {
+      return { ok: false, reason: "INVALID_PATH_TRAVERSAL", pathname: "/", hadDotTraversal: true };
     }
     resolved.push(seg);
   }
   const canonical = `/${resolved.join("/")}${collapsed.endsWith("/") && resolved.length > 0 ? "/" : ""}`;
-  return { ok: true, pathname: canonical, hadDotTraversal };
+  return { ok: true, pathname: canonical, hadDotTraversal: false };
 }
 
 function matchesPrefixCaseInsensitive(canonicalPath, prefix) {
@@ -956,7 +1041,7 @@ function matchesPrefixCaseInsensitive(canonicalPath, prefix) {
     const bare = normPrefix.slice(0, -1);
     return normPath === bare || normPath.startsWith(normPrefix);
   }
-  return normPath === normPrefix || normPath.startsWith(`${normPrefix}/`) || normPath.startsWith(normPrefix);
+  return normPath === normPrefix || normPath.startsWith(`${normPrefix}/`);
 }
 
 export function buildHttp402Spec(options = {}, rejection = null) {
@@ -1038,11 +1123,7 @@ function getHeaderCaseInsensitive(headers, targetLower) {
   return "";
 }
 
-/**
- * Synchronous gate evaluator (strict fail-closed: rejects async/thenable verifiers and object-truthiness bypasses).
- * For default WebCrypto Ed25519 verification, use evaluateGateRequestAsync (used by all adapters).
- */
-export function evaluateGateRequest({ userAgent = "", pathname = "/", method = "GET", headers = {} }, options = {}) {
+function prepareGateContext({ userAgent = "", pathname = "/", method = "GET", headers = {} }, options = {}) {
   const mode = options.mode === "enforce" ? "enforce" : "monitor";
   const challengePolicy = options.challengePolicy === "all" ? "all" : "ai-only";
   const protectPrefixes = Array.isArray(options.protectPrefixes) && options.protectPrefixes.length > 0
@@ -1050,123 +1131,7 @@ export function evaluateGateRequest({ userAgent = "", pathname = "/", method = "
     : ["/"];
   const excludedPrefixes = Array.isArray(options.excludedPrefixes)
     ? options.excludedPrefixes
-    : ["/.well-known/", "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt", "/favicon"];
-
-  const norm = normalizeGatePathname(pathname);
-  const classification = classifyAiAgent(userAgent, headers);
-  const receiptHeader = getHeaderCaseInsensitive(headers, "x-iae-license-receipt").trim();
-
-  if (!norm.ok) {
-    const spec = buildHttp402Spec(options, { reason: norm.reason, message: "Malformed or unsafe request path rejected fail-closed." });
-    return {
-      action: mode === "enforce" ? "enforce_402" : "monitor",
-      telemetry: {
-        event: "airightx_gate_402",
-        ts: new Date().toISOString(),
-        mode,
-        route: "/",
-        method,
-        isAiAgent: classification.isAiAgent,
-        agentClass: classification.agentClass,
-        category: classification.category,
-        hasLicenseReceipt: false,
-        action: mode === "enforce" ? "enforce_402" : "monitor_observed",
-        receiptRejectionReason: norm.reason
-      },
-      spec
-    };
-  }
-
-  const isExcluded = !norm.hadDotTraversal && excludedPrefixes.some((p) => matchesPrefixCaseInsensitive(norm.pathname, p));
-  const isProtected = !isExcluded && protectPrefixes.some((p) => matchesPrefixCaseInsensitive(norm.pathname, p));
-
-  let hasLicenseReceipt = false;
-  let rejection = null;
-  if (receiptHeader) {
-    if (typeof options.verifyReceipt === "function") {
-      try {
-        const res = options.verifyReceipt(receiptHeader);
-        if (res && typeof res.then === "function") {
-          throw new TypeError("ASYNC_VERIFIER_NOT_SUPPORTED_IN_SYNC_GATE: Use evaluateGateRequestAsync() for async verifyReceipt.");
-        }
-        hasLicenseReceipt = typeof res === "object" && res !== null ? res.verified === true : res === true;
-        if (!hasLicenseReceipt) {
-          rejection = typeof res === "object" && res !== null && res.reason
-            ? res
-            : { reason: "CUSTOM_REJECTED", message: "Custom synchronous verifier rejected the receipt." };
-        }
-      } catch (err) {
-        if (err instanceof TypeError && String(err.message).startsWith("ASYNC_VERIFIER_NOT_SUPPORTED_IN_SYNC_GATE")) {
-          throw err;
-        }
-        hasLicenseReceipt = false;
-        rejection = { reason: "VERIFIER_EXCEPTION", message: "Receipt verifier threw an exception (fail-closed)." };
-      }
-    } else {
-      rejection = {
-        reason: "SYNC_VERIFIER_UNCONFIGURED",
-        message: "Use evaluateGateRequestAsync or pass a synchronous options.verifyReceipt for cryptographic verification."
-      };
-    }
-  }
-
-  const telemetry = {
-    event: "airightx_gate_402",
-    ts: new Date().toISOString(),
-    mode,
-    route: norm.pathname,
-    method,
-    isAiAgent: classification.isAiAgent,
-    agentClass: classification.agentClass,
-    category: classification.category,
-    hasLicenseReceipt,
-    action: "pass"
-  };
-
-  // If a protected request supplies an invalid receipt header, ALWAYS reject regardless of User-Agent!
-  const shouldChallenge =
-    isProtected &&
-    (challengePolicy === "all" || classification.isAiAgent || Boolean(receiptHeader));
-
-  if (!shouldChallenge || hasLicenseReceipt) {
-    return { action: "pass", telemetry, spec: null };
-  }
-
-  const spec = buildHttp402Spec(options, rejection);
-  if (mode === "monitor") {
-    telemetry.action = "monitor_observed";
-    return {
-      action: "monitor",
-      telemetry,
-      spec,
-      discoveryHeaders: {
-        link: spec.headers.link,
-        "x-airightx-mode": "monitor",
-        "x-iae-mcp": spec.headers["x-iae-mcp"]
-      }
-    };
-  }
-
-  telemetry.action = "enforce_402";
-  if (rejection?.reason) telemetry.receiptRejectionReason = rejection.reason;
-  return { action: "enforce_402", telemetry, spec };
-}
-
-/**
- * Default Fail-Closed Async Gate Evaluator:
- * Verifies X-IAE-License-Receipt cryptographically via WebCrypto Ed25519 against options.jwks
- * or cached options.jwksUrl (default: https://airightx.com/.well-known/jwks.json).
- * Includes automatic 1-time bounded cache refresh on UNKNOWN_SIGNING_KEY for key rotation.
- */
-export async function evaluateGateRequestAsync({ userAgent = "", pathname = "/", method = "GET", headers = {} }, options = {}) {
-  const mode = options.mode === "enforce" ? "enforce" : "monitor";
-  const challengePolicy = options.challengePolicy === "all" ? "all" : "ai-only";
-  const protectPrefixes = Array.isArray(options.protectPrefixes) && options.protectPrefixes.length > 0
-    ? options.protectPrefixes
-    : ["/"];
-  const excludedPrefixes = Array.isArray(options.excludedPrefixes)
-    ? options.excludedPrefixes
-    : ["/.well-known/", "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt", "/favicon"];
+    : DEFAULT_EXCLUDED_PREFIXES;
 
   const norm = normalizeGatePathname(pathname);
   const classification = classifyAiAgent(userAgent, headers);
@@ -1176,28 +1141,29 @@ export async function evaluateGateRequestAsync({ userAgent = "", pathname = "/",
     const rejection = { reason: norm.reason, message: "Malformed or unsafe request path rejected fail-closed." };
     const spec = buildHttp402Spec(options, rejection);
     return {
-      action: mode === "enforce" ? "enforce_402" : "monitor",
-      telemetry: {
-        event: "airightx_gate_402",
-        ts: new Date().toISOString(),
-        mode,
-        route: "/",
-        method,
-        isAiAgent: classification.isAiAgent,
-        agentClass: classification.agentClass,
-        category: classification.category,
-        hasLicenseReceipt: false,
-        action: mode === "enforce" ? "enforce_402" : "monitor_observed",
-        receiptRejectionReason: norm.reason
-      },
-      spec,
-      receiptVerification: { verified: false, ...rejection }
+      shortCircuit: {
+        action: mode === "enforce" ? "enforce_402" : "monitor",
+        telemetry: {
+          event: "airightx_gate_402",
+          ts: new Date().toISOString(),
+          mode,
+          route: "/",
+          method,
+          isAiAgent: classification.isAiAgent,
+          agentClass: classification.agentClass,
+          category: classification.category,
+          hasLicenseReceipt: false,
+          action: mode === "enforce" ? "enforce_402" : "monitor_observed",
+          receiptRejectionReason: norm.reason
+        },
+        spec,
+        receiptVerification: { verified: false, ...rejection }
+      }
     };
   }
 
-  const isExcluded = !norm.hadDotTraversal && excludedPrefixes.some((p) => matchesPrefixCaseInsensitive(norm.pathname, p));
+  const isExcluded = excludedPrefixes.some((p) => matchesPrefixCaseInsensitive(norm.pathname, p));
   const isProtected = !isExcluded && protectPrefixes.some((p) => matchesPrefixCaseInsensitive(norm.pathname, p));
-
   const telemetry = {
     event: "airightx_gate_402",
     ts: new Date().toISOString(),
@@ -1211,20 +1177,151 @@ export async function evaluateGateRequestAsync({ userAgent = "", pathname = "/",
     action: "pass"
   };
 
-  // Always verify if X-IAE-License-Receipt is present on a protected route (even if UA is non-AI)
+  // Always evaluate if X-IAE-License-Receipt is present on a protected route (even if UA is non-AI)
   const shouldEvaluate =
     isProtected &&
     (challengePolicy === "all" || classification.isAiAgent || Boolean(receiptHeader));
 
-  if (!shouldEvaluate) {
-    return { action: "pass", telemetry, spec: null, receiptVerification: null };
+  return {
+    shortCircuit: null,
+    mode,
+    challengePolicy,
+    norm,
+    classification,
+    receiptHeader,
+    telemetry,
+    shouldEvaluate
+  };
+}
+
+function finalizeGateDecision(ctx, receiptVerification, options) {
+  if (receiptVerification?.verified) {
+    ctx.telemetry.hasLicenseReceipt = true;
+    ctx.telemetry.action = "pass_verified_receipt";
+    if (receiptVerification.kid) ctx.telemetry.verifiedKid = receiptVerification.kid;
+    return { action: "pass", telemetry: ctx.telemetry, spec: null, receiptVerification };
+  }
+
+  const rejection = receiptVerification && !receiptVerification.verified ? receiptVerification : null;
+  const spec = buildHttp402Spec(options, rejection);
+  if (ctx.mode === "monitor") {
+    ctx.telemetry.action = "monitor_observed";
+    return {
+      action: "monitor",
+      telemetry: ctx.telemetry,
+      spec,
+      receiptVerification,
+      // RFC 9110: do NOT emit WWW-Authenticate on 200 OK monitor responses (use Link + X-Airightx-Mode only)
+      discoveryHeaders: {
+        link: spec.headers.link,
+        "x-airightx-mode": "monitor",
+        "x-iae-mcp": spec.headers["x-iae-mcp"]
+      }
+    };
+  }
+
+  ctx.telemetry.action = "enforce_402";
+  if (rejection?.reason) ctx.telemetry.receiptRejectionReason = rejection.reason;
+  return { action: "enforce_402", telemetry: ctx.telemetry, spec, receiptVerification };
+}
+
+function preValidateReceiptEnvelopeSync(receiptHeader) {
+  const envelope = decodeReceiptHeader(receiptHeader);
+  if (envelope?.__decodeError === "RECEIPT_TOO_LARGE") {
+    return {
+      verified: false,
+      reason: "RECEIPT_TOO_LARGE",
+      message: `Signed artifact exceeds maximum allowed size (${MAX_RECEIPT_BYTES} bytes).`,
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+  if (!envelope || typeof envelope !== "object" || !envelope.payload || typeof envelope.signature !== "string") {
+    return {
+      verified: false,
+      reason: "MALFORMED_RECEIPT",
+      message: "Artifact must be a valid JSON or base64url-encoded object with payload and base64url Ed25519 signature.",
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+  if (envelope.alg !== "EdDSA") {
+    return {
+      verified: false,
+      reason: "INVALID_ALGORITHM",
+      message: "Envelope alg must strictly equal 'EdDSA'.",
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+  if (typeof envelope.kid !== "string" || !envelope.kid.trim()) {
+    return {
+      verified: false,
+      reason: "MISSING_SIGNING_KID",
+      message: "Envelope must include an explicit non-empty signing key id (kid).",
+      authorityBoundary: PHASE_A_BOUNDARY
+    };
+  }
+  return null;
+}
+
+/**
+ * Synchronous gate evaluator (strict fail-closed: rejects async/thenable verifiers and object-truthiness bypasses).
+ * For default WebCrypto Ed25519 verification, use evaluateGateRequestAsync (used by all adapters).
+ */
+export function evaluateGateRequest(req, options = {}) {
+  const ctx = prepareGateContext(req, options);
+  if (ctx.shortCircuit) return ctx.shortCircuit;
+  if (!ctx.shouldEvaluate) {
+    return { action: "pass", telemetry: ctx.telemetry, spec: null, receiptVerification: null };
   }
 
   let receiptVerification = null;
-  if (receiptHeader) {
+  if (ctx.receiptHeader) {
     if (typeof options.verifyReceipt === "function") {
       try {
-        const customRes = await options.verifyReceipt(receiptHeader);
+        const res = options.verifyReceipt(ctx.receiptHeader);
+        if (res && typeof res.then === "function") {
+          throw new TypeError("ASYNC_VERIFIER_NOT_SUPPORTED_IN_SYNC_GATE: Use evaluateGateRequestAsync() for async verifyReceipt.");
+        }
+        const ok = typeof res === "object" && res !== null ? res.verified === true : res === true;
+        receiptVerification = typeof res === "object" && res !== null
+          ? { ...res, verified: ok, reason: res.reason || (ok ? "CUSTOM_VERIFIED" : "CUSTOM_REJECTED") }
+          : { verified: ok, reason: ok ? "CUSTOM_VERIFIED" : "CUSTOM_REJECTED", message: "Custom synchronous verifier decision." };
+      } catch (err) {
+        if (err instanceof TypeError && String(err.message).startsWith("ASYNC_VERIFIER_NOT_SUPPORTED_IN_SYNC_GATE")) {
+          throw err;
+        }
+        receiptVerification = { verified: false, reason: "VERIFIER_EXCEPTION", message: "Receipt verifier threw an exception (fail-closed)." };
+      }
+    } else {
+      receiptVerification = {
+        verified: false,
+        reason: "SYNC_VERIFIER_UNCONFIGURED",
+        message: "Use evaluateGateRequestAsync or pass a synchronous options.verifyReceipt for cryptographic verification."
+      };
+    }
+  }
+
+  return finalizeGateDecision(ctx, receiptVerification, options);
+}
+
+/**
+ * Default Fail-Closed Async Gate Evaluator:
+ * Verifies X-IAE-License-Receipt cryptographically via WebCrypto Ed25519 against options.jwks
+ * or cached options.jwksUrl (default: https://airightx.com/.well-known/jwks.json).
+ * Enforces explicit expectedAudience/policyId/assetId in enforce mode and pre-validates receipt
+ * syntax locally before making any outbound JWKS fetch.
+ */
+export async function evaluateGateRequestAsync(req, options = {}) {
+  const ctx = prepareGateContext(req, options);
+  if (ctx.shortCircuit) return ctx.shortCircuit;
+  if (!ctx.shouldEvaluate) {
+    return { action: "pass", telemetry: ctx.telemetry, spec: null, receiptVerification: null };
+  }
+
+  let receiptVerification = null;
+  if (ctx.receiptHeader) {
+    if (typeof options.verifyReceipt === "function") {
+      try {
+        const customRes = await options.verifyReceipt(ctx.receiptHeader);
         const ok = typeof customRes === "object" && customRes !== null ? customRes.verified === true : customRes === true;
         receiptVerification = typeof customRes === "object" && customRes !== null
           ? { ...customRes, verified: ok }
@@ -1237,82 +1334,81 @@ export async function evaluateGateRequestAsync({ userAgent = "", pathname = "/",
         };
       }
     } else {
-      const verifyOpts = {
-        expectedPolicyId: options.policyId,
-        expectedAssetId: options.assetId,
-        expectedAudience: options.expectedAudience,
-        requireExpiry: options.requireExpiry !== false,
-        nowMs: options.nowMs,
-        maxSkewMs: options.maxSkewMs,
-        maxTtlMs: options.maxTtlMs,
-        revokedKids: options.revokedKids,
-        allowSampleKey: options.allowSampleKey === true
-      };
-
-      const fetchOpts = {
-        timeoutMs: options.jwksTimeoutMs,
-        allowInsecureLocalhost: options.allowInsecureLocalhost === true
-      };
-      const targetJwksUrl = options.jwks ? null : (options.jwksUrl || DEFAULT_JWKS_URL);
-
-      let jwks = options.jwks || null;
-      if (!jwks && targetJwksUrl) {
-        try {
-          jwks = await fetchCachedJwks(targetJwksUrl, options.jwksCacheTtlMs ?? 300_000, fetchOpts);
-        } catch (err) {
-          receiptVerification = {
-            verified: false,
-            reason: "JWKS_UNAVAILABLE",
-            message: String(err?.message || err)
-          };
-        }
+      // Fail-closed enforce-mode binding check: prevent $0 free-asset receipt replay when publisher omits binding config
+      const missingEnforceBinding =
+        ctx.mode === "enforce" &&
+        (
+          typeof options.expectedAudience !== "string" || !options.expectedAudience.trim() ||
+          typeof options.policyId !== "string" || !options.policyId.trim() ||
+          typeof options.assetId !== "string" || !options.assetId.trim()
+        );
+      if (missingEnforceBinding) {
+        receiptVerification = {
+          verified: false,
+          reason: "ENFORCE_CONFIG_INCOMPLETE",
+          message: "Enforce mode requires explicit non-empty expectedAudience, policyId, and assetId (fail-closed)."
+        };
+      } else {
+        // Fail fast locally before touching remote JWKS (prevents unauthenticated garbage headers from triggering outbound fetches)
+        receiptVerification = preValidateReceiptEnvelopeSync(ctx.receiptHeader);
       }
+
       if (!receiptVerification) {
-        receiptVerification = await verifyAirightxReceiptSignature(receiptHeader, jwks, verifyOpts);
-        // Key-rotation resilience: 1 bounded force-refresh on UNKNOWN_SIGNING_KEY
-        if (!receiptVerification.verified && receiptVerification.reason === "UNKNOWN_SIGNING_KEY" && targetJwksUrl) {
+        const verifyOpts = {
+          expectedPolicyId: options.policyId,
+          expectedAssetId: options.assetId,
+          expectedAudience: options.expectedAudience,
+          requireExpiry: options.requireExpiry !== false,
+          nowMs: options.nowMs,
+          maxSkewMs: options.maxSkewMs,
+          maxTtlMs: options.maxTtlMs,
+          revokedKids: options.revokedKids,
+          allowSampleKey: options.allowSampleKey === true
+        };
+
+        const fetchOpts = {
+          timeoutMs: options.jwksTimeoutMs,
+          allowInsecureLocalhost: options.allowInsecureLocalhost === true
+        };
+        const targetJwksUrl = options.jwks ? null : (options.jwksUrl || DEFAULT_JWKS_URL);
+
+        let jwks = options.jwks || null;
+        if (!jwks && targetJwksUrl) {
           try {
-            const refreshedJwks = await fetchCachedJwks(targetJwksUrl, options.jwksCacheTtlMs ?? 300_000, {
-              ...fetchOpts,
-              forceRefresh: true
-            });
-            receiptVerification = await verifyAirightxReceiptSignature(receiptHeader, refreshedJwks, verifyOpts);
-          } catch {
-            // Keep original UNKNOWN_SIGNING_KEY failure fail-closed
+            jwks = await fetchCachedJwks(targetJwksUrl, options.jwksCacheTtlMs ?? 300_000, fetchOpts);
+          } catch (err) {
+            receiptVerification = {
+              verified: false,
+              reason: "JWKS_UNAVAILABLE",
+              message: String(err?.message || err)
+            };
+          }
+        }
+        if (!receiptVerification) {
+          receiptVerification = await verifyAirightxReceiptSignature(ctx.receiptHeader, jwks, verifyOpts);
+          // Key-rotation resilience: 1 bounded force-refresh on UNKNOWN_SIGNING_KEY
+          if (!receiptVerification.verified && receiptVerification.reason === "UNKNOWN_SIGNING_KEY" && targetJwksUrl) {
+            try {
+              const refreshedJwks = await fetchCachedJwks(targetJwksUrl, options.jwksCacheTtlMs ?? 300_000, {
+                ...fetchOpts,
+                forceRefresh: true
+              });
+              receiptVerification = await verifyAirightxReceiptSignature(ctx.receiptHeader, refreshedJwks, verifyOpts);
+            } catch {
+              // Keep original UNKNOWN_SIGNING_KEY failure fail-closed
+            }
           }
         }
       }
     }
-
-    if (receiptVerification?.verified) {
-      telemetry.hasLicenseReceipt = true;
-      telemetry.action = "pass_verified_receipt";
-      telemetry.verifiedKid = receiptVerification.kid;
-      return { action: "pass", telemetry, spec: null, receiptVerification };
-    }
   }
 
-  const rejection = receiptHeader && receiptVerification && !receiptVerification.verified ? receiptVerification : null;
-  const spec = buildHttp402Spec(options, rejection);
-  if (mode === "monitor") {
-    telemetry.action = "monitor_observed";
-    return {
-      action: "monitor",
-      telemetry,
-      spec,
-      receiptVerification,
-      // RFC 9110: do NOT emit WWW-Authenticate on 200 OK monitor responses (use Link + X-Airightx-Mode only)
-      discoveryHeaders: {
-        link: spec.headers.link,
-        "x-airightx-mode": "monitor",
-        "x-iae-mcp": spec.headers["x-iae-mcp"]
-      }
-    };
-  }
+  return finalizeGateDecision(ctx, receiptVerification, options);
+}
 
-  telemetry.action = "enforce_402";
-  if (rejection?.reason) telemetry.receiptRejectionReason = rejection.reason;
-  return { action: "enforce_402", telemetry, spec, receiptVerification };
+function shouldEmitAdapterTelemetry(decision, options) {
+  if (options.telemetryScope === "all") return true;
+  return decision.telemetry.isAiAgent || decision.action === "enforce_402" || decision.action === "monitor";
 }
 
 function emitTelemetry(telemetry, options) {
@@ -1325,6 +1421,19 @@ function emitTelemetry(telemetry, options) {
   } else if (options.logJson !== false) {
     console.log(JSON.stringify(telemetry));
   }
+}
+
+function extractExpressPathname(rawUrl) {
+  const s = String(rawUrl || "/");
+  // RFC 9112 §3.2.2 absolute-form request-target (e.g. GET http://host/api/secret HTTP/1.1)
+  if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(s)) {
+    try {
+      return new URL(s).pathname;
+    } catch {
+      return "\0invalid";
+    }
+  }
+  return s.split(/[?#]/u)[0];
 }
 
 /**
@@ -1347,7 +1456,7 @@ export function createCloudflareWorkerGate(options = {}) {
       },
       options
     );
-    if (decision.telemetry.isAiAgent || decision.action === "enforce_402") {
+    if (shouldEmitAdapterTelemetry(decision, options)) {
       emitTelemetry(decision.telemetry, options);
     }
     if (decision.action === "enforce_402") {
@@ -1380,9 +1489,9 @@ export function createCloudflareWorkerGate(options = {}) {
 export function createExpressGate(options = {}) {
   return async function airightxExpressMiddleware(req, res, next) {
     try {
-      // Prefer originalUrl so mounted sub-routers (app.use("/api", gate)) preserve the mount prefix!
+      // Prefer originalUrl so mounted sub-routers preserve the mount prefix; parse absolute-form URIs safely!
       const rawUrl = String(req.originalUrl || req.url || req.path || "/");
-      const pathname = rawUrl.split(/[?#]/u)[0];
+      const pathname = extractExpressPathname(rawUrl);
       const decision = await evaluateGateRequestAsync(
         {
           userAgent: req.headers?.["user-agent"] || "",
@@ -1392,7 +1501,7 @@ export function createExpressGate(options = {}) {
         },
         options
       );
-      if (decision.telemetry.isAiAgent || decision.action === "enforce_402") {
+      if (shouldEmitAdapterTelemetry(decision, options)) {
         emitTelemetry(decision.telemetry, options);
       }
       if (decision.action === "enforce_402") {
@@ -1404,11 +1513,14 @@ export function createExpressGate(options = {}) {
       }
       if (decision.action === "monitor" && decision.discoveryHeaders) {
         for (const [k, v] of Object.entries(decision.discoveryHeaders)) {
-          res.setHeader(k, v);
+          if (typeof res.getHeader !== "function" || !res.getHeader(k)) {
+            res.setHeader(k, v);
+          }
         }
       }
       if (decision.receiptVerification?.verified) {
         res.setHeader("x-iae-receipt-verified", "true");
+        if (decision.receiptVerification.kid) res.setHeader("x-iae-verified-kid", decision.receiptVerification.kid);
         req.airightxReceipt = decision.receiptVerification;
       }
       return next();
@@ -1438,7 +1550,7 @@ export function createNextMiddlewareGate(options = {}) {
       },
       options
     );
-    if (decision.telemetry.isAiAgent || decision.action === "enforce_402") {
+    if (shouldEmitAdapterTelemetry(decision, options)) {
       emitTelemetry(decision.telemetry, options);
     }
     if (decision.action === "enforce_402") {
@@ -1450,11 +1562,14 @@ export function createNextMiddlewareGate(options = {}) {
     const response = await nextResponseFactory(decision.receiptVerification);
     if (decision.action === "monitor" && decision.discoveryHeaders && response?.headers?.set) {
       for (const [k, v] of Object.entries(decision.discoveryHeaders)) {
-        response.headers.set(k, v);
+        if (typeof response.headers.has !== "function" || !response.headers.has(k)) {
+          response.headers.set(k, v);
+        }
       }
     }
     if (decision.receiptVerification?.verified && response?.headers?.set) {
       response.headers.set("x-iae-receipt-verified", "true");
+      if (decision.receiptVerification.kid) response.headers.set("x-iae-verified-kid", decision.receiptVerification.kid);
     }
     return response;
   };

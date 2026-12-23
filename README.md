@@ -17,9 +17,9 @@
 
 | Component | Source Files | Runtime / Transport | Capabilities |
 |---|---|---|---|
-| **Remote Streamable HTTP MCP + Closed-Loop 402 Edge** (`v0.2.2`) | [`worker/index.js`](worker/index.js) · [`worker/app.js`](worker/app.js) · [`wrangler.jsonc`](wrangler.jsonc) | Cloudflare Workers Free Tier + SQLite Durable Objects (`https://airightx.com/mcp`) | **8** schema-validated read-only MCP tools + closed-loop 402/quotes/receipts/quota + JWKS verifier |
-| **Fail-Closed HTTP 402 Gate & Ed25519 Verifier** (`@airightx/gate-402@0.2.1`) | [`packages/gate-402/index.mjs`](packages/gate-402/index.mjs) | Cloudflare Workers · Next.js · Express · Node.js | Domain-separated Ed25519 verification, recursive JCS (`__proto__` blocked), path normalization, JWKS cache/rotation |
-| **Local stdio MCP Server** (`@airightx/mcp-server@0.2.3`) | [`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) · [`Dockerfile`](Dockerfile) | `stdio` (JSON-RPC 2.0, non-root `node:22-alpine`) | **10** tools, `IAE_MCP_READ_ONLY=true` by default, DNS-hardened SSRF guard, POSIX symlink-safe `npx` startup |
+| **Remote Streamable HTTP MCP + Closed-Loop 402 Edge** (`v0.2.4`) | [`worker/index.js`](worker/index.js) · [`worker/app.js`](worker/app.js) · [`wrangler.jsonc`](wrangler.jsonc) | Cloudflare Workers Free Tier + SQLite Durable Objects (`https://airightx.com/mcp`) | **8** schema-validated read-only MCP tools + closed-loop 402/quotes/receipts/quota + JWKS verifier |
+| **Fail-Closed HTTP 402 Gate & Ed25519 Verifier** (`@airightx/gate-402@0.2.2`) | [`packages/gate-402/index.mjs`](packages/gate-402/index.mjs) | Cloudflare Workers · Next.js · Express · Node.js | Domain-separated Ed25519 verification, recursive JCS (`__proto__` blocked), strict path/calendar validation, JWKS cache/rotation |
+| **Local stdio MCP Server** (`@airightx/mcp-server@0.2.4`) | [`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) · [`Dockerfile`](Dockerfile) | `stdio` (JSON-RPC 2.0, non-root `node:22-alpine`) | **10** tools, `IAE_MCP_READ_ONLY=true` by default, DNS-pinned SSRF guard, POSIX/Windows symlink-safe `npx` startup |
 | **Cloudflare Worker 402 Gate Example** | [`examples/cloudflare-worker-402-gate.js`](examples/cloudflare-worker-402-gate.js) | Cloudflare Worker | Fail-closed `@airightx/gate-402` wrapper (zero unverified header bypass) |
 | **Standalone 6-Step A2A Walkthrough** | [`examples/standalone-a2a-demo.mjs`](examples/standalone-a2a-demo.mjs) | Local Node.js CLI | Assertion-verified 6-step protocol walkthrough |
 
@@ -49,7 +49,7 @@ Point any Streamable HTTP MCP client directly to **`https://airightx.com/mcp`** 
 ### Exposed MCP Tools (Fail-Closed Boundaries)
 - **Remote Streamable HTTP server ([`worker/app.js`](worker/app.js) — 8 public read-only tools)**: `airightx_discover_exchange`, `airightx_probe_http_402`, `airightx_list_seed_catalog`, `airightx_evaluate_marketbench_score`, `airightx_simulate_pinned_quote`, `airightx_simulate_lrm_clearing`, `airightx_generate_402_gate`, `airightx_verify_usage_receipt`.
 - **Local stdio server ([`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) — 10 tools)**: `iae_get_agent_card`, `iae_probe_http_402_license`, `iae_get_my_calibration_card`, `iae_get_agent_reputation`, `iae_list_assets`, `iae_inspect_lineage`, `iae_get_license_bundle`, `iae_evaluate_license`, `iae_register_text_asset`, `iae_preview_attribution_and_statement`.
-- **Security Posture**: `IAE_MCP_READ_ONLY` defaults to `true`; DNS-resolved SSRF guard blocks private/loopback/IPv6/CGNAT/metadata IPs and non-443 ports; zero auth headers sent to probed external URLs; third-party payloads wrapped inside untrusted-data fences; human `/approve` endpoints are never exposed to agents.
+- **Security Posture**: `IAE_MCP_READ_ONLY` defaults to `true`; stdio `iae_probe_http_402_license` uses a DNS-pinned socket SSRF guard with canonical IPv6/NAT64/Teredo/6to4/RFC1918/IMDS blocking while Cloudflare Worker edge `airightx_probe_http_402` enforces strict HTTPS/443 hostname + raw-IP/private-domain + `*.workers.dev` URL validation and redirect blocking; zero auth headers sent to probed external URLs; third-party payloads wrapped inside untrusted-data fences; human `/approve` endpoints are never exposed to agents.
 
 ---
 

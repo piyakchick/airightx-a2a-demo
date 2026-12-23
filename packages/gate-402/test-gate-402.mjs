@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import {
   AIRIGHTX_PHASE_A_GOLDEN_RECEIPT,
   AIRIGHTX_PHASE_A_SAMPLE_JWKS,
+  GATE_402_VERSION,
   QUOTE_SIGNING_DOMAIN,
   RECEIPT_SIGNING_DOMAIN,
   buildHttp402Spec,
@@ -111,7 +112,6 @@ const quoteAsReceipt = await verifyAirightxReceiptSignature(validQuote, liveJwks
 assert.equal(quoteAsReceipt.verified, false);
 assert.equal(quoteAsReceipt.reason, "INVALID_ARTIFACT_TYPE");
 
-// Even if attacker tries to verify a quote signed under QUOTE_SIGNING_DOMAIN with spoofed receipt fields
 const crossDomainForged = signArtifact(QUOTE_SIGNING_DOMAIN, baseReceiptPayload, liveKey1.jwk.kid, liveKey1.privateKey);
 const crossDomainRes = await verifyAirightxReceiptSignature(crossDomainForged, liveJwks, { nowMs: FIXED_NOW_MS });
 assert.equal(crossDomainRes.verified, false);
@@ -152,21 +152,42 @@ const nestedA = canonicalizeReceiptPayload({ z: 1, nested: { b: 2, a: [{ d: 4, c
 const nestedB = canonicalizeReceiptPayload({ nested: { a: [{ c: 3, d: 4 }], b: 2 }, z: 1 });
 assert.equal(nestedA, nestedB, "Recursive JCS canonicalization must be order-independent for nested objects");
 
-// 5. revokedKids bypass via deleted receipt.kid MUST FAIL CLOSED!
+// 5. revokedKids, missing payload.kid, missing issuedAt, calendar rollover, & canonical base64url bit-malleability!
 const strippedKidReceipt = { ...validReceipt, kid: undefined };
-const strippedKidRes = await verifyAirightxReceiptSignature(strippedKidReceipt, liveJwks, {
-  revokedKids: [liveKey1.jwk.kid],
-  nowMs: FIXED_NOW_MS
-});
-assert.equal(strippedKidRes.verified, false);
-assert.equal(strippedKidRes.reason, "MISSING_SIGNING_KID");
+assert.equal((await verifyAirightxReceiptSignature(strippedKidReceipt, liveJwks, { revokedKids: [liveKey1.jwk.kid], nowMs: FIXED_NOW_MS })).reason, "MISSING_SIGNING_KID");
+assert.equal((await verifyAirightxReceiptSignature(validReceipt, liveJwks, { revokedKids: [liveKey1.jwk.kid], nowMs: FIXED_NOW_MS })).reason, "REVOKED_SIGNING_KEY");
 
-const revokedRes = await verifyAirightxReceiptSignature(validReceipt, liveJwks, {
-  revokedKids: [liveKey1.jwk.kid],
-  nowMs: FIXED_NOW_MS
-});
-assert.equal(revokedRes.verified, false);
-assert.equal(revokedRes.reason, "REVOKED_SIGNING_KEY");
+// Missing payload.kid MUST fail closed
+const noPayloadKidPayload = { ...baseReceiptPayload };
+delete noPayloadKidPayload.kid;
+const noPayloadKidReceipt = signArtifact(RECEIPT_SIGNING_DOMAIN, noPayloadKidPayload, liveKey1.jwk.kid, liveKey1.privateKey);
+assert.equal((await verifyAirightxReceiptSignature(noPayloadKidReceipt, liveJwks, { nowMs: FIXED_NOW_MS })).verified, false);
+
+// Missing payload.issuedAt MUST fail closed
+const noIssuedAtPayload = { ...baseReceiptPayload };
+delete noIssuedAtPayload.issuedAt;
+const noIssuedAtReceipt = signArtifact(RECEIPT_SIGNING_DOMAIN, noIssuedAtPayload, liveKey1.jwk.kid, liveKey1.privateKey);
+assert.equal((await verifyAirightxReceiptSignature(noIssuedAtReceipt, liveJwks, { nowMs: FIXED_NOW_MS })).verified, false);
+
+// Calendar rollover 2026-02-31 MUST fail closed (NOT silently roll into March 3!)
+const rolloverPayload = { ...baseReceiptPayload, expiresAt: "2026-02-31T00:00:00.000Z" };
+const rolloverReceipt = signArtifact(RECEIPT_SIGNING_DOMAIN, rolloverPayload, liveKey1.jwk.kid, liveKey1.privateKey);
+assert.equal((await verifyAirightxReceiptSignature(rolloverReceipt, liveJwks, { nowMs: FIXED_NOW_MS })).reason, "INVALID_EXPIRES_AT");
+
+// Non-canonical trailing base64url pad-bit malleability MUST fail closed!
+const sigB64u = validReceipt.signature;
+const b64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const lastIdx = b64Alphabet.indexOf(sigB64u[sigB64u.length - 1]);
+// 64 bytes -> 86 base64url chars -> last char has 4 low padding bits; flip bit 0 -> same decoded bytes, non-canonical string!
+const malleableSig = sigB64u.slice(0, -1) + b64Alphabet[lastIdx ^ 1];
+assert.notEqual(malleableSig, sigB64u);
+const malleableRes = await verifyAirightxReceiptSignature({ ...validReceipt, signature: malleableSig }, liveJwks, { nowMs: FIXED_NOW_MS });
+assert.equal(malleableRes.verified, false, "Non-canonical trailing-bit base64url signature MUST fail closed!");
+
+// Empty string expectedAudience / expectedPolicyId / expectedAssetId MUST fail closed!
+assert.equal((await verifyAirightxReceiptSignature(validReceipt, liveJwks, { nowMs: FIXED_NOW_MS, expectedAudience: "   " })).reason, "INVALID_VERIFIER_OPTIONS");
+assert.equal((await verifyAirightxReceiptSignature(validReceipt, liveJwks, { nowMs: FIXED_NOW_MS, expectedPolicyId: "" })).reason, "INVALID_VERIFIER_OPTIONS");
+assert.equal((await verifyAirightxReceiptSignature(validReceipt, liveJwks, { nowMs: FIXED_NOW_MS, expectedAssetId: "" })).reason, "INVALID_VERIFIER_OPTIONS");
 
 // 6. Algorithm, signature, digest, size, UTF-8, & time-skew error branches
 assert.equal((await verifyAirightxReceiptSignature({ ...validReceipt, alg: "none" }, liveJwks, { nowMs: FIXED_NOW_MS })).reason, "INVALID_ALGORITHM");
@@ -190,25 +211,29 @@ assert.equal((await verifyAirightxReceiptSignature(oversizedObj, liveJwks, { now
 const badUtf8B64u = Buffer.from([0xff, 0xfe, 0xfd]).toString("base64url");
 assert.equal((await verifyAirightxReceiptSignature(badUtf8B64u, liveJwks, { nowMs: FIXED_NOW_MS })).reason, "MALFORMED_RECEIPT");
 
-// 7. Monitor mode: RFC 9110 — NO WWW-Authenticate on 200 OK; Link + X-Airightx-Mode present
+// 7. Monitor mode: RFC 9110 — NO WWW-Authenticate on 200 OK; Link + X-Airightx-Mode present; preserves upstream headers
 const cfMonitor = createCloudflareWorkerGate({ ...baseOpts, mode: "monitor" });
 const monitorRes = await cfMonitor(
   new Request("https://airightx.com/reports/hbm4-2026", { headers: { "user-agent": "ClaudeBot/1.0" } }),
-  async () => new Response("report-body", { status: 200 })
+  async () => new Response("report-body", { status: 200, headers: { "x-custom-upstream": "preserved" } })
 );
 assert.equal(monitorRes.status, 200);
 assert.equal(monitorRes.headers.get("x-airightx-mode"), "monitor");
+assert.equal(monitorRes.headers.get("x-custom-upstream"), "preserved");
 assert.ok((monitorRes.headers.get("link") || "").includes('rel="airightx-license"'));
 assert.equal(monitorRes.headers.get("www-authenticate"), null, "RFC 9110: monitor 200 OK must NOT emit WWW-Authenticate");
 
-// 8. Enforce mode + path normalization bypass tests + challengePolicy:"all" + receipt-present UA bypass defense!
+// 8. Enforce mode + path normalization bypass tests + encoded %2e%2e%2f + prefix boundary + incomplete config fail-closed!
 const cfEnforce = createCloudflareWorkerGate({ ...baseOpts, mode: "enforce" });
 for (const trickyPath of [
   "/.well-known/../api/secret",
   "//api/secret",
   "/%61pi/secret",
   "/API/secret",
-  "/api"
+  "/api",
+  "/api/%252e%252e/secret",
+  "/api/%2fsecret",
+  "/api/%5csecret"
 ]) {
   const blocked = await cfEnforce(
     new Request(`https://airightx.com${trickyPath}`, { headers: { "user-agent": "GPTBot/1.0" } }),
@@ -216,7 +241,31 @@ for (const trickyPath of [
   );
   assert.equal(blocked.status, 402, `Tricky path '${trickyPath}' MUST NOT bypass enforce mode!`);
 }
+// Raw unnormalized encoded traversal (Node/Express raw req.url before WHATWG URL resolution)
+const rawTraversalDecision = await evaluateGateRequestAsync(
+  { userAgent: "GPTBot/1.0", pathname: "/api/%2e%2e/secret", headers: {} },
+  { ...baseOpts, mode: "enforce" }
+);
+assert.equal(rawTraversalDecision.action, "enforce_402");
+assert.equal(rawTraversalDecision.receiptVerification.reason, "INVALID_PATH_TRAVERSAL");
 assert.equal(normalizeGatePathname("/%ZZ").ok, false);
+assert.equal(normalizeGatePathname("relative/path").ok, false);
+assert.equal(normalizeGatePathname("/api/%2e%2e/secret").ok, false);
+
+// Prefix boundary check: /apiv2 MUST NOT falsely match /api/, and /favicon.svg-evil MUST NOT be excluded by /favicon
+const nonProtectedRes = await cfEnforce(
+  new Request("https://airightx.com/apiv2/public", { headers: { "user-agent": "GPTBot/1.0" } }),
+  async () => new Response("public-ok", { status: 200 })
+);
+assert.equal(nonProtectedRes.status, 200, "/apiv2/public should not falsely match protectPrefix /api/");
+
+// Enforce mode WITHOUT expectedAudience/policyId/assetId MUST fail closed with ENFORCE_CONFIG_INCOMPLETE!
+const incompleteEnforce = await evaluateGateRequestAsync(
+  { userAgent: "GPTBot/1.0", pathname: "/api/secret", headers: { "x-iae-license-receipt": validHeader } },
+  { mode: "enforce", protectPrefixes: ["/api/"], jwks: liveJwks, nowMs: FIXED_NOW_MS, logJson: false }
+);
+assert.equal(incompleteEnforce.action, "enforce_402");
+assert.equal(incompleteEnforce.receiptVerification.reason, "ENFORCE_CONFIG_INCOMPLETE");
 
 // Browser UA + challengePolicy:"all" MUST still be challenged 402!
 const cfAllEnforce = createCloudflareWorkerGate({ ...baseOpts, mode: "enforce", challengePolicy: "all" });
@@ -235,7 +284,7 @@ const browserBadReceipt = await cfEnforce(
 );
 assert.equal(browserBadReceipt.status, 402);
 
-// Genuine receipt unlocks 200!
+// Genuine receipt unlocks 200 and emits x-iae-verified-kid!
 const unlocked = await cfEnforce(
   new Request("https://airightx.com/api/secret", {
     headers: { "user-agent": "PerplexityBot/1.0", "x-iae-license-receipt": validHeader }
@@ -244,6 +293,7 @@ const unlocked = await cfEnforce(
 );
 assert.equal(unlocked.status, 200);
 assert.equal(unlocked.headers.get("x-iae-receipt-verified"), "true");
+assert.equal(unlocked.headers.get("x-iae-verified-kid"), liveKey1.jwk.kid);
 
 // 9. Sync evaluateGateRequest: rejects async thenable, { verified: false }, and throwing verifier!
 assert.throws(
@@ -270,7 +320,7 @@ const asyncThrow = await evaluateGateRequestAsync(
 assert.equal(asyncThrow.action, "enforce_402");
 assert.equal(asyncThrow.receiptVerification.reason, "VERIFIER_EXCEPTION");
 
-// 10. Local HTTP JWKS server: caching, 500 -> JWKS_UNAVAILABLE, and key-rotation auto-refresh!
+// 10. Local HTTP JWKS server: caching, failure-safe cooldown, 500 -> JWKS_UNAVAILABLE, and key-rotation auto-refresh!
 let jwksMode = "key1";
 let jwksFetchCount = 0;
 const jwksServer = createServer((req, res) => {
@@ -289,10 +339,8 @@ const localJwksUrl = `http://127.0.0.1:${jwksPort}/.well-known/jwks.json`;
 
 try {
   clearJwksCache();
-  // HTTPS required unless allowInsecureLocalhost: true
   await assert.rejects(() => fetchCachedJwks(localJwksUrl, 60_000), /JWKS_HTTPS_REQUIRED/);
 
-  // 10a. Initial fetch + cache hit
   const remoteGate = createCloudflareWorkerGate({
     ...baseOpts,
     jwks: undefined,
@@ -312,24 +360,33 @@ try {
   assert.equal(ok2.status, 200);
   assert.equal(jwksFetchCount, 1, "Second verification must hit JWKS cache");
 
-  // 10b. Key rotation: server rotates to key2 -> receipt signed by key2 triggers 1 force-refresh and succeeds!
-  jwksMode = "key2";
+  // Failed force-refresh MUST NOT lock out cooldown when upstream transiently fails!
+  jwksMode = "error";
   const rotatedReceipt = signArtifact(
     RECEIPT_SIGNING_DOMAIN,
     { ...baseReceiptPayload, receiptId: "rcpt-rot-2", kid: liveKey2.jwk.kid },
     liveKey2.jwk.kid,
     liveKey2.privateKey
   );
+  const transientFail = await remoteGate(
+    new Request("https://airightx.com/api/data", {
+      headers: { "user-agent": "GPTBot/1.0", "x-iae-license-receipt": encodeReceiptHeader(rotatedReceipt) }
+    }),
+    async () => new Response("NO", { status: 200 })
+  );
+  assert.equal(transientFail.status, 402);
+
+  // Immediately recover once JWKS returns key2 (failure did NOT burn cooldown!)
+  jwksMode = "key2";
   const rotOk = await remoteGate(
     new Request("https://airightx.com/api/data", {
       headers: { "user-agent": "GPTBot/1.0", "x-iae-license-receipt": encodeReceiptHeader(rotatedReceipt) }
     }),
     async () => new Response("ok-rotated", { status: 200 })
   );
-  assert.equal(rotOk.status, 200);
-  assert.equal(jwksFetchCount, 2, "UNKNOWN_SIGNING_KEY must trigger one bounded JWKS force-refresh");
+  assert.equal(rotOk.status, 200, "Failed JWKS refresh must NOT burn cooldown before key2 recovery!");
 
-  // 10c. JWKS HTTP 500 -> fail-closed 402 JWKS_UNAVAILABLE
+  // JWKS HTTP 500 -> fail-closed 402 JWKS_UNAVAILABLE
   clearJwksCache();
   jwksMode = "error";
   const unavail = await remoteGate(
@@ -339,18 +396,21 @@ try {
   assert.equal(unavail.status, 402);
   assert.equal(unavail.headers.get("x-iae-receipt-error"), "JWKS_UNAVAILABLE");
 } finally {
+  jwksServer.closeAllConnections?.();
   jwksServer.close();
 }
 
-// 11. Express mounted router originalUrl + case-insensitive protection + Next.js adapter
+// 11. Express mounted router originalUrl + RFC 9112 absolute-form URI bypass defense + Next.js adapter
 const expressMw = createExpressGate({ ...baseOpts, mode: "enforce" });
-let expStatus = 200;
-await expressMw(
-  { originalUrl: "/API/data?foo=1", path: "/data", method: "GET", headers: { "user-agent": "ClaudeBot/1.0" } },
-  { status(c) { expStatus = c; return this; }, setHeader() {}, send() {} },
-  () => { throw new Error("Express must NOT bypass on uppercase /API/data!"); }
-);
-assert.equal(expStatus, 402);
+for (const reqUrl of ["/API/data?foo=1", "https://evil.example/api/data?foo=1", "http://127.0.0.1/api/secret"]) {
+  let expStatus = 200;
+  await expressMw(
+    { originalUrl: reqUrl, path: "/data", method: "GET", headers: { "user-agent": "ClaudeBot/1.0" } },
+    { status(c) { expStatus = c; return this; }, setHeader() {}, send() {} },
+    () => { throw new Error(`Express must NOT bypass on '${reqUrl}'!`); }
+  );
+  assert.equal(expStatus, 402, `Express gate must enforce 402 on '${reqUrl}'`);
+}
 
 const nextMw = createNextMiddlewareGate({ ...baseOpts, mode: "enforce" });
 const nextUnlocked = await nextMw(
@@ -358,12 +418,20 @@ const nextUnlocked = await nextMw(
   () => new Response("next-ok", { status: 200 })
 );
 assert.equal(nextUnlocked.status, 200);
+assert.equal(nextUnlocked.headers.get("x-iae-verified-kid"), liveKey1.jwk.kid);
 
-// 12. Estimator captureRatePct=0 + Snippet code injection rejection + nextMachineSteps accuracy
+// 12. Estimator exact BigInt micro-dollar precision, captureRatePct=0, empty string, unknown tier
 const zeroCap = estimateMissedAgentRevenue({ monthlyBotRequests: 100_000, captureRatePct: 0 });
 assert.equal(zeroCap.assumedLicensedCapturePct, 0, "captureRatePct=0 must NOT coerce to 35");
 assert.equal(zeroCap.estimatedAddressableMonthlyUsd, 0);
 assert.equal(zeroCap.phaseAActualPayoutUsd, 0);
+
+const subCent = estimateMissedAgentRevenue({ monthlyBotRequests: 1, contentTier: "technical_docs", captureRatePct: 100 });
+assert.equal(subCent.estimatedAddressableMonthlyUsd, 0.01, "1 req @ $5/1k ($0.005) rounds half-up to $0.01");
+
+const unknownTierEst = estimateMissedAgentRevenue({ monthlyBotRequests: "", contentTier: "bogus_tier", captureRatePct: 35 });
+assert.equal(unknownTierEst.contentTier, "specialist_research");
+assert.equal(unknownTierEst.monthlyBotRequests, 50_000);
 
 assert.throws(() => generateGateSnippet({ protectPrefix: '/api/\\"; process.exit(1); //' }), /INVALID_PROTECT_PREFIX/);
 assert.throws(() => generateGateSnippet({ assetId: "not-a-uuid" }), /INVALID_ASSET_ID/);
@@ -380,13 +448,16 @@ assert.ok(spec402.body.nextMachineSteps[1].includes("quoteSignature"), "nextMach
 
 console.log(JSON.stringify({
   package: "@airightx/gate-402",
-  version: "0.2.1",
+  version: GATE_402_VERSION,
   allHardenedChecksPassed: true,
   domainSeparationVerified: true,
   protoSmugglingBlocked: true,
   revokedKidBypassBlocked: true,
+  calendarAndCanonicalBase64UrlVerified: true,
+  enforceConfigIncompleteFailClosed: true,
+  expressAbsoluteUriBypassBlocked: true,
   pathTraversalBlocked: true,
-  jwksCacheAndRotationVerified: true,
+  jwksCacheAndFailureSafeRotationVerified: true,
   snippetInjectionBlocked: true,
   telemetryCapturedCount: events.length
 }, null, 2));
