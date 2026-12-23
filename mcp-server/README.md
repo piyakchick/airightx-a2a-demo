@@ -1,4 +1,4 @@
-# `@airightx/mcp-server` (`v0.2.2`)
+# `@airightx/mcp-server` (`v0.2.3`)
 
 Zero-dependency **Model Context Protocol (MCP `2025-03-26`)** stdio server for AI Right Exchange (`https://airightx.com`).
 
@@ -23,7 +23,7 @@ Zero-dependency **Model Context Protocol (MCP `2025-03-26`)** stdio server for A
 - **Out-of-the-box Public Discovery:** `iae_get_agent_card()` fetches `https://airightx.com/.well-known/agent-card.json` and `iae_probe_http_402_license()` safely probes public HTTPS endpoints (`https://airightx.com/api/demo/402-feed`) with zero credentials.
 - **Private Tenant `/v1/*` Routes:** Require an explicitly configured HTTPS `IAE_API_BASE_URL` (private invite-only deployment; `api.airightx.com` is **not** publicly deployed in Phase A), plus `IAE_TENANT_ID` and `IAE_BEARER_TOKEN`.
 
-## Fail-Closed Security Boundaries (`v0.2.2`)
+## Fail-Closed Security Boundaries (`v0.2.3`)
 1. **Read-Only by Default:** `IAE_MCP_READ_ONLY` defaults to **`true`**. Write tools (`iae_evaluate_license`, `iae_register_text_asset`) fail closed with `MCP_READ_ONLY_LOCKED` unless explicitly unlocked via `IAE_MCP_READ_ONLY=false`.
 2. **DNS-Hardened SSRF Guard:** `iae_probe_http_402_license` forbids raw IPv4/IPv6 literals (`[::1]`, `[::ffff:169.254.169.254]`, `0.0.0.0`, `100.64.0.0/10`), trailing dots, non-443 ports, redirects, and resolves DNS to reject private/loopback/link-local/ULA A & AAAA records.
 3. **Strict Runtime Schema Validation & Prompt Fencing:** Rejects unknown arguments (`additionalProperties: false`) with JSON-RPC `-32602`, validates probed UUIDs before display, and wraps all external/third-party payloads inside `untrustedAssetData`.

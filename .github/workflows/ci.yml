@@ -49,5 +49,5 @@ jobs:
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}' \
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
             | docker run -i --rm airightx-mcp-server:ci)
-          echo "$OUT" | grep -q '"version":"0.2.2"'
+          echo "$OUT" | grep -q '"version":"0.2.3"'
           echo "$OUT" | grep -q '"iae_probe_http_402_license"'

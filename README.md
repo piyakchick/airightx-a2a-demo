@@ -19,7 +19,7 @@
 |---|---|---|---|
 | **Remote Streamable HTTP MCP + Closed-Loop 402 Edge** (`v0.2.2`) | [`worker/index.js`](worker/index.js) · [`worker/app.js`](worker/app.js) · [`wrangler.jsonc`](wrangler.jsonc) | Cloudflare Workers Free Tier + SQLite Durable Objects (`https://airightx.com/mcp`) | **8** schema-validated read-only MCP tools + closed-loop 402/quotes/receipts/quota + JWKS verifier |
 | **Fail-Closed HTTP 402 Gate & Ed25519 Verifier** (`@airightx/gate-402@0.2.1`) | [`packages/gate-402/index.mjs`](packages/gate-402/index.mjs) | Cloudflare Workers · Next.js · Express · Node.js | Domain-separated Ed25519 verification, recursive JCS (`__proto__` blocked), path normalization, JWKS cache/rotation |
-| **Local stdio MCP Server** (`@airightx/mcp-server@0.2.2`) | [`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) · [`Dockerfile`](Dockerfile) | `stdio` (JSON-RPC 2.0, non-root `node:22-alpine`) | **10** tools, `IAE_MCP_READ_ONLY=true` by default, DNS-hardened SSRF guard, public discovery on `https://airightx.com` |
+| **Local stdio MCP Server** (`@airightx/mcp-server@0.2.3`) | [`mcp-server/iae-mcp-server.mjs`](mcp-server/iae-mcp-server.mjs) · [`Dockerfile`](Dockerfile) | `stdio` (JSON-RPC 2.0, non-root `node:22-alpine`) | **10** tools, `IAE_MCP_READ_ONLY=true` by default, DNS-hardened SSRF guard, POSIX symlink-safe `npx` startup |
 | **Cloudflare Worker 402 Gate Example** | [`examples/cloudflare-worker-402-gate.js`](examples/cloudflare-worker-402-gate.js) | Cloudflare Worker | Fail-closed `@airightx/gate-402` wrapper (zero unverified header bypass) |
 | **Standalone 6-Step A2A Walkthrough** | [`examples/standalone-a2a-demo.mjs`](examples/standalone-a2a-demo.mjs) | Local Node.js CLI | Assertion-verified 6-step protocol walkthrough |
 

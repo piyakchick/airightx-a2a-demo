@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MCP_TOOLS, WORKER_VERSION } from "../worker/app.js";
-import { TOOLS as STDIO_TOOLS } from "../mcp-server/iae-mcp-server.mjs";
+import { MCP_SERVER_VERSION, TOOLS as STDIO_TOOLS } from "../mcp-server/iae-mcp-server.mjs";
 import { GATE_402_VERSION } from "../packages/gate-402/index.mjs";
 import exampleGateWorker from "../examples/cloudflare-worker-402-gate.js";
 
@@ -28,10 +28,13 @@ const mcpDiscovery = readJson("web-public/.well-known/mcp.json");
 const openApi = readJson("web-public/openapi.json");
 
 assert.equal(WORKER_VERSION, "0.2.2");
-assert.equal(mcpPkg.version, WORKER_VERSION);
+assert.equal(MCP_SERVER_VERSION, "0.2.3");
+assert.equal(mcpPkg.version, MCP_SERVER_VERSION);
 assert.equal(gatePkg.version, GATE_402_VERSION);
-assert.equal(rootServerJson.version, WORKER_VERSION);
-assert.equal(mcpServerJson.version, WORKER_VERSION);
+assert.equal(rootServerJson.version, MCP_SERVER_VERSION);
+assert.equal(mcpServerJson.version, MCP_SERVER_VERSION);
+assert.equal(rootServerJson.packages[0].version, MCP_SERVER_VERSION);
+assert.equal(mcpServerJson.packages[0].version, MCP_SERVER_VERSION);
 assert.equal(agentCard.version, WORKER_VERSION);
 assert.equal(agentRoot.version, WORKER_VERSION);
 assert.equal(mcpDiscovery.version, WORKER_VERSION);
@@ -132,6 +135,7 @@ console.log(JSON.stringify({
   filesScanned: filesToScan.length,
   bannedPatternsChecked: bannedPatterns.length,
   workerVersion: WORKER_VERSION,
+  mcpServerVersion: MCP_SERVER_VERSION,
   gate402Version: GATE_402_VERSION,
   remoteToolCount: MCP_TOOLS.length,
   stdioToolCount: STDIO_TOOLS.length,

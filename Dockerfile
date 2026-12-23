@@ -1,4 +1,4 @@
-# Glama.ai & Containerized MCP stdio runner for @airightx/mcp-server (v0.2.2)
+# Glama.ai & Containerized MCP stdio runner for @airightx/mcp-server (v0.2.3)
 FROM node:22-alpine
 
 WORKDIR /app

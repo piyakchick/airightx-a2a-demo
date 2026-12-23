@@ -1,4 +1,4 @@
-# Smithery.ai / MCP Directory deployment manifest for @airightx/mcp-server (v0.2.2)
+# Smithery.ai / MCP Directory deployment manifest for @airightx/mcp-server (v0.2.3)
 startCommand:
   type: stdio
   configSchema:

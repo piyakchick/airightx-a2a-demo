@@ -7,13 +7,13 @@
     "url": "https://github.com/seoyeongjang/airightx-a2a-demo",
     "source": "github"
   },
-  "version": "0.2.2",
+  "version": "0.2.3",
   "websiteUrl": "https://airightx.com",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@airightx/mcp-server",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "transport": {
         "type": "stdio"
       },

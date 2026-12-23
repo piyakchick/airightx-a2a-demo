@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @airightx/mcp-server v0.2.2 (stdio JSON-RPC 2.0 MCP Server)
+ * @airightx/mcp-server v0.2.3 (stdio JSON-RPC 2.0 MCP Server)
  *
  * Hardened fail-closed MCP adapter for AI Right Exchange (https://airightx.com):
  *   1. Read-only by default (IAE_MCP_READ_ONLY defaults to "true"; write tools require explicit "false").
@@ -11,18 +11,22 @@
  *   4. Strict runtime JSON Schema validation on all 10 tools + untrusted-data fencing on external payloads.
  *   5. Honest counterparty reputation: never fabricates 80/100 on 0 samples or substitutes caller audit logs.
  *   6. Human approval gates (/approve, /decision) are intentionally NEVER exposed.
+ *   7. Canonical realpathSync() CLI entry detection so POSIX symlinks (npx / pnpm dlx on macOS & Linux) always boot.
  */
 
 import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
+import { realpathSync } from "node:fs";
 import { isIP } from "node:net";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const MCP_SERVER_VERSION = "0.2.3";
 
 const SERVER_INFO = Object.freeze({
   name: "airightx-mcp-server",
-  version: "0.2.2"
+  version: MCP_SERVER_VERSION
 });
 
 const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(["2025-03-26", "2024-11-05"]);
@@ -40,7 +44,7 @@ const ALLOW_LOCAL_HTTP_402_PROBE = String(process.env.IAE_ALLOW_LOCAL_402_PROBE 
 const REQUEST_TIMEOUT_MS = Math.min(Math.max(Number(process.env.IAE_REQUEST_TIMEOUT_MS || 10_000), 1_000), 30_000);
 
 const AUTHORITY_BOUNDARY = Object.freeze({
-  mcpAdapterMode: "STDIO_V0_2_2",
+  mcpAdapterMode: "STDIO_V0_2_3",
   readOnlyLocked: READ_ONLY_MODE,
   platformFeePercent: 0,
   legalAuthority: false,
@@ -1160,8 +1164,25 @@ async function processPayload(parsed) {
   if (single !== null) sendJsonRpc(single);
 }
 
+/**
+ * Canonical main-module check that resolves POSIX symlinks & Windows junctions
+ * so `npx -y @airightx/mcp-server` and `pnpm dlx @airightx/mcp-server` boot
+ * reliably on macOS, Linux, and Windows while preserving clean unit-test imports.
+ */
+export function isMainEntry(argv1, moduleUrl = import.meta.url, realpathFn = realpathSync) {
+  if (!argv1) return false;
+  try {
+    return (
+      pathToFileURL(realpathFn(argv1)).href ===
+      pathToFileURL(realpathFn(fileURLToPath(moduleUrl))).href
+    );
+  } catch {
+    return pathToFileURL(resolve(argv1)).href === moduleUrl;
+  }
+}
+
 // Only attach stdio loop when executed as main CLI (allows clean unit-test imports!)
-const isMain = Boolean(process.argv[1]) && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+const isMain = isMainEntry(process.argv[1], import.meta.url);
 if (isMain) {
   let inFlightCount = 0;
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });

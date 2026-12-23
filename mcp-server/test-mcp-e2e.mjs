@@ -1,5 +1,5 @@
 /**
- * Portable Stdio MCP E2E & Adversarial Security Suite for @airightx/mcp-server (v0.2.2)
+ * Portable Stdio MCP E2E & Adversarial Security Suite for @airightx/mcp-server (v0.2.3)
  *
  * Tests the ACTUAL shipped ./iae-mcp-server.mjs binary with zero external dependencies:
  *   1. Default-env fail-closed read-only lockdown (BOTH write tools blocked when IAE_MCP_READ_ONLY is unset)
@@ -12,16 +12,19 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMainEntry } from "./iae-mcp-server.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SERVER_PATH = join(__dirname, "iae-mcp-server.mjs");
 
 class StrictMcpStdioClient {
-  constructor(env = {}) {
+  constructor(env = {}, entryPath = SERVER_PATH) {
     this.nextId = 1;
     this.pending = new Map();
     this.stderrChunks = [];
@@ -35,7 +38,7 @@ class StrictMcpStdioClient {
     delete cleanEnv.IAE_TENANT_ID;
     delete cleanEnv.IAE_BEARER_TOKEN;
 
-    this.child = spawn(process.execPath, [SERVER_PATH], {
+    this.child = spawn(process.execPath, [entryPath], {
       env: { ...cleanEnv, ...env },
       stdio: ["pipe", "pipe", "pipe"]
     });
@@ -121,7 +124,7 @@ try {
   // 1. Protocol version negotiation (unsupported version falls back to 2025-03-26)
   const initRes = await defaultClient.request("initialize", { protocolVersion: "9999-01-01" });
   assert.equal(initRes.result.protocolVersion, "2025-03-26");
-  assert.equal(initRes.result.serverInfo.version, "0.2.2");
+  assert.equal(initRes.result.serverInfo.version, "0.2.3");
 
   // 2. tools/list returns 10 tools
   const listRes = await defaultClient.request("tools/list");
@@ -305,13 +308,67 @@ try {
   await insecureClient.close();
 }
 
+// =========================================================================
+// PART 4: POSIX Symlink / Windows Junction CLI Startup Regression Test
+// =========================================================================
+{
+  const fakeReal = "/opt/node_modules/@airightx/mcp-server/iae-mcp-server.mjs";
+  const fakeBinSymlink = "/usr/local/bin/airightx-mcp-server";
+  const fakeOther = "/opt/tests/test-mcp-e2e.mjs";
+  const mockRealpath = (p) => (p === fakeBinSymlink ? fakeReal : p);
+  assert.equal(
+    isMainEntry(fakeBinSymlink, pathToFileURL(fakeReal).href, mockRealpath),
+    true,
+    "POSIX bin symlink MUST resolve as main CLI entry!"
+  );
+  assert.equal(
+    isMainEntry(fakeOther, pathToFileURL(fakeReal).href, mockRealpath),
+    false,
+    "Imported module caller MUST NOT start stdio loop!"
+  );
+  assert.equal(isMainEntry("", pathToFileURL(fakeReal).href, mockRealpath), false);
+}
+
+// Real OS filesystem link subprocess E2E (POSIX file symlink on Linux/macOS; directory junction fallback on Windows)
+const linkTmpDir = mkdtempSync(join(tmpdir(), "airightx-mcp-link-"));
+let linkedEntryPath = null;
+let linkMode = "posix-file-symlink";
+try {
+  const fileLink = join(linkTmpDir, "airightx-mcp-server");
+  try {
+    symlinkSync(SERVER_PATH, fileLink);
+    linkedEntryPath = fileLink;
+  } catch (err) {
+    if (process.platform !== "win32") {
+      throw err;
+    }
+    const dirJunction = join(linkTmpDir, "linked-mcp-pkg");
+    symlinkSync(__dirname, dirJunction, "junction");
+    linkedEntryPath = join(dirJunction, "iae-mcp-server.mjs");
+    linkMode = "windows-directory-junction";
+  }
+
+  const symlinkClient = new StrictMcpStdioClient({}, linkedEntryPath);
+  try {
+    const symInit = await symlinkClient.request("initialize", { protocolVersion: "2025-03-26" });
+    assert.equal(symInit.result.serverInfo.name, "airightx-mcp-server");
+    assert.equal(symInit.result.serverInfo.version, "0.2.3");
+  } finally {
+    await symlinkClient.close();
+  }
+} finally {
+  rmSync(linkTmpDir, { recursive: true, force: true });
+}
+
 console.log(JSON.stringify({
   package: "@airightx/mcp-server",
-  version: "0.2.2",
+  version: "0.2.3",
   defaultReadOnlyVerified: true,
   ssrfMatrixBlockedCount: 18,
   promptInjectionBlocked: true,
   secretRedactionVerified: true,
   honestEmptyReputationVerified: true,
-  plaintextApiBlocked: true
+  plaintextApiBlocked: true,
+  symlinkStartupVerified: true,
+  symlinkTestMode: linkMode
 }, null, 2));
