@@ -1,5 +1,5 @@
 # Glama.ai & Containerized MCP stdio runner for @airightx/mcp-server (v0.2.4)
-FROM node:22-alpine
+FROM node:26-alpine
 
 WORKDIR /app
 COPY mcp-server/package.json mcp-server/iae-mcp-server.mjs mcp-server/server.json LICENSE ./
