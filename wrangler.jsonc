@@ -26,6 +26,13 @@
     "binding": "ASSETS",
     "not_found_handling": "404-page",
     "run_worker_first": [
+      "/",
+      "/publishers",
+      "/publishers/",
+      "/verify",
+      "/verify/",
+      "/leaderboard",
+      "/leaderboard/",
       "/mcp",
       "/mcp/*",
       "/api/*",

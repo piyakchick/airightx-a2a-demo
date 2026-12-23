@@ -3790,7 +3790,8 @@ export async function handleWorkerFetch(request, env = {}) {
   }
 
   // 3f. Agent-Native HTTP Content Negotiation (Accept: text/markdown or application/json on key pages)
-  if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/publishers" || url.pathname === "/verify" || url.pathname === "/leaderboard")) {
+  const normPagePath = url.pathname.length > 1 && url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+  if (request.method === "GET" && (normPagePath === "/" || normPagePath === "/publishers" || normPagePath === "/verify" || normPagePath === "/leaderboard")) {
     const acceptRaw = (request.headers.get("accept") || "").toLowerCase();
     const wantsHtml = acceptRaw.includes("text/html") || acceptRaw.includes("application/xhtml");
     const wantsMarkdown = !wantsHtml && acceptRaw.includes("text/markdown");
