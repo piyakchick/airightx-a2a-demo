@@ -38,8 +38,14 @@ const MAX_HTTP_RESPONSE_BYTES = 1_048_576;
 const MAX_CONCURRENT_RPC = 16;
 const MAX_PROBES_PER_BATCH = 1;
 
-const PUBLIC_BASE_URL = (process.env.IAE_PUBLIC_BASE_URL || "https://airightx.com").replace(/\/+$/u, "");
-const RAW_PRIVATE_API_BASE_URL = (process.env.IAE_API_BASE_URL || "").trim().replace(/\/+$/u, "");
+function stripTrailingSlashes(str) {
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 47) end -= 1;
+  return end === str.length ? str : str.slice(0, end);
+}
+
+const PUBLIC_BASE_URL = stripTrailingSlashes(process.env.IAE_PUBLIC_BASE_URL || "https://airightx.com");
+const RAW_PRIVATE_API_BASE_URL = stripTrailingSlashes((process.env.IAE_API_BASE_URL || "").trim());
 const TENANT_ID = (process.env.IAE_TENANT_ID || "").trim();
 const BEARER_TOKEN = (process.env.IAE_BEARER_TOKEN || "").trim();
 // Fail-closed default: READ_ONLY_MODE is TRUE unless operator explicitly sets IAE_MCP_READ_ONLY=false

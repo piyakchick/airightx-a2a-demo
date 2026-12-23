@@ -1044,9 +1044,17 @@ function matchesPrefixCaseInsensitive(canonicalPath, prefix) {
   return normPath === normPrefix || normPath.startsWith(`${normPrefix}/`);
 }
 
+function stripTrailingSlashes(str) {
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
 export function buildHttp402Spec(options = {}, rejection = null) {
   const mode = options.mode === "enforce" ? "enforce" : "monitor";
-  const exchangeUrl = sanitizeHeaderParam(String(options.exchangeUrl || "https://airightx.com").replace(/\/+$/u, ""));
+  const exchangeUrl = sanitizeHeaderParam(stripTrailingSlashes(String(options.exchangeUrl || "https://airightx.com").slice(0, 256)));
   const remoteMcpUrl = sanitizeHeaderParam(options.remoteMcpUrl || "https://airightx.com/mcp");
   const jwksUrl = sanitizeHeaderParam(options.jwksUrl || DEFAULT_JWKS_URL);
   const quoteEndpoint = sanitizeHeaderParam(options.quoteEndpoint || "https://airightx.com/api/demo/quotes");

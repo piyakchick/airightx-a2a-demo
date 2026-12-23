@@ -443,7 +443,9 @@ for (const rt of ["cloudflare", "express", "nextjs", "node"]) {
 }
 
 const spec402 = buildHttp402Spec({ mode: "enforce" });
-assert.ok(!spec402.headers.link.includes("api.airightx.com"), "Link header must point to live airightx.com");
+const specLinkMatch = /^<([^>]+)>;\s*rel="airightx-license"/iu.exec(spec402.headers.link);
+assert.ok(specLinkMatch);
+assert.equal(new URL(specLinkMatch[1]).hostname, "airightx.com", "Link header must point to live airightx.com");
 assert.ok(spec402.body.nextMachineSteps[1].includes("quoteSignature"), "nextMachineSteps must include quoteSignature");
 
 console.log(JSON.stringify({

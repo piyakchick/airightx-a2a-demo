@@ -91,7 +91,7 @@ assert.equal(new Set(cat.json.result.structuredContent.assets.map((a) => a.asset
 // 3c. airightx_probe_http_402 (self-probe + SSRF trailing dot + *.workers.dev block + self-origin block)
 const selfProbe = await mcpRpc({ jsonrpc: "2.0", id: 12, method: "tools/call", params: { name: "airightx_probe_http_402", arguments: {} } });
 assert.equal(selfProbe.json.result.isError, false);
-assert.ok(!selfProbe.json.result.structuredContent.exchange.includes("api.airightx.com"));
+assert.equal(new URL(selfProbe.json.result.structuredContent.exchange).hostname, "airightx.com");
 assert.ok(selfProbe.json.result.structuredContent.wwwAuthenticate.startsWith("Airightx "));
 
 for (const ssrfUrl of [

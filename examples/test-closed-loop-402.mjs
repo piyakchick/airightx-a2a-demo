@@ -102,8 +102,11 @@ await check("01_unlicensed_402_challenge", async () => {
   const r = await req("/api/demo/402-feed");
   assert.equal(r.status, 402);
   assert.ok((r.headers.get("www-authenticate") || "").startsWith("Airightx "));
-  assert.ok((r.headers.get("link") || "").includes("https://airightx.com/api/demo/quotes"));
-  assert.ok(!(r.headers.get("link") || "").includes("api.airightx.com"));
+  const linkMatch = /^<([^>]+)>;\s*rel="airightx-license"/iu.exec(r.headers.get("link") || "");
+  assert.ok(linkMatch, "Link header must contain <url>; rel=\"airightx-license\"");
+  const linkUrl = new URL(linkMatch[1]);
+  assert.equal(linkUrl.origin, "https://airightx.com");
+  assert.equal(linkUrl.pathname, "/api/demo/quotes");
   const b = await r.json();
   assert.equal(b.error, "LICENSE_REQUIRED");
   assert.ok(b.nextMachineSteps[1].includes("quoteSignature"));
