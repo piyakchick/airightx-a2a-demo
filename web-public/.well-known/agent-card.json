@@ -4,11 +4,13 @@
   "name": "AI Right Exchange (airightx.com)",
   "description": "Cloudflare Workers public sandbox ($0/mo) for Agent-to-Agent (A2A) HTTP 402 license discovery, domain-separated Ed25519 receipts, SQLite Durable Object 1:1 quote consumption & call-count metering, zero-touch BYO-Ed25519 agent scorecards, zero-drift BigInt royalty clearing, and Remote Streamable HTTP MCP (11 tools + 4 resources + 3 prompts).",
   "url": "https://airightx.com",
+  "preferredTransport": "JSONRPC",
   "documentationUrl": "https://airightx.com/openapi.json",
   "llmsTxtUrl": "https://airightx.com/llms.txt",
   "llmsFullTxtUrl": "https://airightx.com/llms-full.txt",
   "mcpDiscoveryUrl": "https://airightx.com/.well-known/mcp.json",
   "remoteMcpUrl": "https://airightx.com/mcp",
+  "a2aJsonRpcUrl": "https://airightx.com/api/a2a",
   "jwksUrl": "https://airightx.com/.well-known/jwks.json",
   "liveSandbox402Url": "https://airightx.com/api/demo/402-feed",
   "agentRegisterUrl": "https://airightx.com/api/demo/agents/register",
@@ -24,6 +26,11 @@
   },
   "version": "0.2.5",
   "additionalInterfaces": [
+    {
+      "transport": "JSONRPC",
+      "protocol": "a2a-0.3.0",
+      "url": "https://airightx.com/api/a2a"
+    },
     {
       "transport": "streamable-http",
       "protocol": "mcp-2025-06-18",
@@ -78,6 +85,10 @@
       "name": "Live Closed-Loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 Unlock",
       "description": "Probe /api/demo/402-feed, mint a domain-separated Ed25519 quote (/api/demo/quotes), settle atomically with Idempotency-Key & 1:1 quote consumption (/api/demo/receipts), and unlock HTTP 200 with callCount quota enforcement.",
       "tags": ["http-402", "ed25519", "idempotency", "quota", "sandbox"],
+      "examples": [
+        "Explain the HTTP 402 closed-loop sandbox flow and list available catalog assets.",
+        "What is the pricing and endpoint sequence to acquire a sandbox license quote for SEMI-HBM4-SUPPLY?"
+      ],
       "endpoints": [
         "GET https://airightx.com/api/demo/402-feed",
         "POST https://airightx.com/api/demo/quotes",
@@ -90,6 +101,10 @@
       "name": "Zero-Touch BYO-Ed25519 Agent Identity & Observed Reputation Scorecard",
       "description": "Self-register an agent Ed25519 public key via Proof-of-Possession (POST /api/demo/agents/register) and automatically accrue an observed Phase A sandbox reliability scorecard as 402 transactions complete.",
       "tags": ["agent-identity", "ed25519", "reputation", "scorecard"],
+      "examples": [
+        "How do I register a BYO-Ed25519 agent identity and view observed reputation scorecards?",
+        "List active Phase A observed agent reputation scorecards."
+      ],
       "endpoints": [
         "POST https://airightx.com/api/demo/agents/register",
         "GET https://airightx.com/api/demo/agents",
@@ -101,6 +116,10 @@
       "name": "WebCrypto Ed25519 Signature & Replay Verification",
       "description": "Verify domain-separated usage receipts against https://airightx.com/.well-known/jwks.json via POST /api/verify or browser WebCrypto at /verify.",
       "tags": ["jwks", "ed25519", "verification"],
+      "examples": [
+        "Verify the Phase A sample Ed25519 usage receipt against AIRightX JWKS.",
+        "Simulate tamper detection on an Ed25519 usage receipt and explain the JWKS endpoint."
+      ],
       "endpoints": [
         "GET https://airightx.com/.well-known/jwks.json",
         "POST https://airightx.com/api/verify",
@@ -112,6 +131,10 @@
       "name": "Zero-Install Remote Streamable HTTP MCP Server (11 Tools + 4 Resources + 3 Prompts)",
       "description": "Invoke 11 schema-validated MCP tools (with outputSchema + structuredContent), 4 live MCP Resources, and 3 workflow Prompts over JSON-RPC 2.0 at https://airightx.com/mcp, or load native OpenAI/Gemini/Anthropic tool packs.",
       "tags": ["mcp", "lrm-clearing", "gate-402", "calibration", "tool-packs"],
+      "examples": [
+        "Simulate zero-drift BigInt LRM royalty clearing for 10000 USD minor units.",
+        "List the remote MCP tools, resources, prompts, and native OpenAI/Gemini/Anthropic tool packs."
+      ],
       "endpoints": [
         "POST https://airightx.com/mcp",
         "GET https://airightx.com/.well-known/openai-tools.json",

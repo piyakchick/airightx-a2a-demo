@@ -2630,6 +2630,417 @@ async function handleJsonRpcMessage(msg, env, batchState) {
   };
 }
 
+function buildLiveA2aAgentCard() {
+  return {
+    protocolVersion: "0.3.0",
+    schemaVersion: "1.0.0",
+    name: "AI Right Exchange (airightx.com)",
+    description:
+      "Cloudflare Workers public sandbox ($0/mo) for Agent-to-Agent (A2A) HTTP 402 license discovery, domain-separated Ed25519 receipts, SQLite Durable Object 1:1 quote consumption & call-count metering, zero-touch BYO-Ed25519 agent scorecards, zero-drift BigInt royalty clearing, and Remote Streamable HTTP MCP (11 tools + 4 resources + 3 prompts).",
+    url: "https://airightx.com",
+    preferredTransport: "JSONRPC",
+    documentationUrl: "https://airightx.com/openapi.json",
+    version: WORKER_VERSION,
+    additionalInterfaces: [
+      { transport: "JSONRPC", protocol: "a2a-0.3.0", url: "https://airightx.com/api/a2a" },
+      { transport: "streamable-http", protocol: "mcp-2025-06-18", url: "https://airightx.com/mcp" },
+      { transport: "rest-http-402", protocol: "openapi-3.1", url: "https://airightx.com/openapi.json" }
+    ],
+    capabilities: {
+      streaming: false,
+      pushNotifications: false,
+      stateTransitionHistory: false
+    },
+    defaultInputModes: ["application/json", "text/plain"],
+    defaultOutputModes: ["application/json", "text/markdown"],
+    skills: [
+      { id: "closed-loop-http-402-sandbox", name: "Live Closed-Loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 Unlock" },
+      { id: "byo-ed25519-agent-reputation", name: "Zero-Touch BYO-Ed25519 Agent Identity & Observed Reputation Scorecard" },
+      { id: "ed25519-jwks-verification", name: "WebCrypto Ed25519 Signature & Replay Verification" },
+      { id: "remote-mcp-tools", name: "Zero-Install Remote Streamable HTTP MCP Server (11 Tools + 4 Resources + 3 Prompts)" }
+    ],
+    authorityBoundary: PHASE_A_BOUNDARY
+  };
+}
+
+function extractA2aMessageInput(params) {
+  const safeParams = isPlainObject(params) ? params : {};
+  const msgObj = isPlainObject(safeParams.message) ? safeParams.message : {};
+  const parts = Array.isArray(msgObj.parts) ? msgObj.parts : [];
+  const textChunks = [];
+  let dataPart = null;
+
+  for (const part of parts.slice(0, 16)) {
+    if (!isPlainObject(part)) continue;
+    const partKind = String(part.kind ?? part.type ?? "").toLowerCase();
+    if (partKind === "text" && typeof part.text === "string") {
+      textChunks.push(part.text.slice(0, 2000));
+    } else if (partKind === "data" && isPlainObject(part.data) && dataPart === null) {
+      dataPart = part.data;
+    }
+  }
+  if (textChunks.length === 0 && typeof safeParams.text === "string") {
+    textChunks.push(safeParams.text.slice(0, 2000));
+  }
+  const combinedText = textChunks.join(" ").trim().slice(0, 4000);
+  const rawSkillId = typeof safeParams.metadata?.skillId === "string"
+    ? safeParams.metadata.skillId
+    : (typeof safeParams.skillId === "string" ? safeParams.skillId : "");
+  const skillId = /^[a-z0-9_-]{1,64}$/iu.test(rawSkillId.trim()) ? rawSkillId.trim().toLowerCase() : "";
+  const rawTaskId = typeof safeParams.id === "string" ? safeParams.id.trim() : (typeof msgObj.taskId === "string" ? msgObj.taskId.trim() : "");
+  const taskId = /^[A-Za-z0-9._:-]{1,96}$/u.test(rawTaskId) ? rawTaskId : `a2a-${crypto.randomUUID()}`;
+  const rawContextId = typeof msgObj.contextId === "string"
+    ? msgObj.contextId.trim()
+    : (typeof safeParams.contextId === "string" ? safeParams.contextId.trim() : "");
+  const contextId = /^[A-Za-z0-9._:-]{1,96}$/u.test(rawContextId) ? rawContextId : `ctx-${crypto.randomUUID()}`;
+
+  return { text: combinedText, data: dataPart, skillId, taskId, contextId };
+}
+
+async function executeA2aTask(input, env) {
+  const lower = input.text.toLowerCase();
+  const data = input.data || {};
+  const batchState = { externalProbes: 0 };
+
+  // 1. BYO-Ed25519 Agent Identity & Observed Reputation Scorecard skill (check before generic ed25519 match!)
+  if (
+    input.skillId === "byo-ed25519-agent-reputation" ||
+    /\b(?:scorecards?|reputation|register|identity|byo|leaderboard)\b/u.test(lower)
+  ) {
+    const scArgs = {};
+    if (typeof data.agentId === "string" && AGENT_ID_RE.test(data.agentId.trim())) {
+      scArgs.agentId = data.agentId.trim();
+    }
+    const outcome = await executeMcpTool("airightx_get_agent_scorecard", scArgs, env, batchState);
+    return {
+      matchedSkillId: "byo-ed25519-agent-reputation",
+      summaryText:
+        "AI Right Exchange supports zero-touch BYO-Ed25519 agent identity registration (POST https://airightx.com/api/demo/agents/register with Proof-of-Possession signature) and observed Phase A sandbox scorecards (GET https://airightx.com/api/demo/agents). Phase A sandbox only (payoutEligible=false).",
+      data: {
+        skillId: "byo-ed25519-agent-reputation",
+        registerEndpoint: "https://airightx.com/api/demo/agents/register",
+        scorecardsEndpoint: "https://airightx.com/api/demo/agents",
+        scorecardResult: outcome.result,
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  // 2. Ed25519 JWKS Receipt Verification skill
+  if (
+    input.skillId === "ed25519-jwks-verification" ||
+    Object.prototype.hasOwnProperty.call(data, "receipt") ||
+    /\b(?:verify|jwks|signature|ed25519|tamper|pqc|quantum|ml-dsa)\b/u.test(lower)
+  ) {
+    const verifyArgs = {};
+    if (Object.prototype.hasOwnProperty.call(data, "receipt")) {
+      verifyArgs.receipt = data.receipt;
+    } else if (/\btamper\b/u.test(lower)) {
+      verifyArgs.simulateTamper = true;
+    }
+    const outcome = await executeMcpTool("airightx_verify_usage_receipt", verifyArgs, env, batchState);
+    const verified = outcome.result?.verified === true;
+    return {
+      matchedSkillId: "ed25519-jwks-verification",
+      summaryText: verified
+        ? `AI Right Exchange Ed25519 verification completed (verified=true, reason=${outcome.result.reason}, alg=${outcome.result.alg}, jwks=https://airightx.com/.well-known/jwks.json). Phase A sandbox only (platformFeePercent=0, payoutEligible=false).`
+        : `AI Right Exchange Ed25519 verification completed fail-closed (verified=false, reason=${outcome.result?.reason || "VERIFICATION_FAILED"}). Submit signed receipts to POST https://airightx.com/api/verify or verify offline against https://airightx.com/.well-known/jwks.json.`,
+      data: {
+        skillId: "ed25519-jwks-verification",
+        cryptoAgility: CRYPTO_AGILITY_SIGNAL,
+        verification: outcome.result,
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  // 3a. LRM Royalty Clearing (under remote-mcp-tools)
+  if (/\b(?:lrm|royalt|clearing|beneficiar|split|allocate|distribution)\b/u.test(lower)) {
+    const numMatch = /\b([1-9][0-9]{1,8})\b/u.exec(input.text);
+    const totalMinorUnits = Number.isSafeInteger(data.totalMinorUnits) && data.totalMinorUnits > 0
+      ? data.totalMinorUnits
+      : (numMatch ? Math.min(100_000_000, Number(numMatch[1])) : 10000);
+    const lrmArgs = {
+      totalMinorUnits,
+      currency: typeof data.currency === "string" && /^[A-Z]{3}$/u.test(data.currency) ? data.currency : "USD",
+      ...(Array.isArray(data.splits) ? { splits: data.splits } : {})
+    };
+    const outcome = await executeMcpTool("airightx_simulate_lrm_clearing", lrmArgs, env, batchState);
+    return {
+      matchedSkillId: "remote-mcp-tools",
+      summaryText:
+        `AI Right Exchange deterministic BigInt LRM royalty clearing completed for ${totalMinorUnits} minor units with zero rounding drift (DEBIT == CREDIT, platformFeeMinorUnits=0). Phase A sandbox only (payoutEligible=false).`,
+      data: {
+        skillId: "remote-mcp-tools",
+        toolExecuted: "airightx_simulate_lrm_clearing",
+        clearing: outcome.result,
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  // 3b. Publisher Revenue Estimate / Gate-402 Middleware (under remote-mcp-tools)
+  if (/\b(?:publisher|revenue|estimate|gate-402|middleware|monetize|crawl)\b/u.test(lower)) {
+    const gateArgs = {
+      runtime: typeof data.runtime === "string" ? data.runtime : "cloudflare",
+      mode: "monitor",
+      challengePolicy: "ai-only",
+      monthlyBotRequests: Number.isSafeInteger(data.monthlyBotRequests) && data.monthlyBotRequests > 0 ? data.monthlyBotRequests : 50_000
+    };
+    const outcome = await executeMcpTool("airightx_generate_402_gate", gateArgs, env, batchState);
+    return {
+      matchedSkillId: "remote-mcp-tools",
+      summaryText:
+        "AI Right Exchange @airightx/gate-402 publisher scenario model and non-custodial HTTP 402 middleware snippet generated in monitor mode (human review required before enforce; Phase A platformFeePercent=0).",
+      data: {
+        skillId: "remote-mcp-tools",
+        toolExecuted: "airightx_generate_402_gate",
+        gate402: outcome.result,
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  // 3c. Remote MCP Tools Catalog skill
+  if (
+    input.skillId === "remote-mcp-tools" ||
+    /\b(?:mcp|tool|resource|prompt|openai|gemini|anthropic)\b/u.test(lower)
+  ) {
+    return {
+      matchedSkillId: "remote-mcp-tools",
+      summaryText:
+        `AI Right Exchange Remote Streamable HTTP MCP server is live at https://airightx.com/mcp with ${MCP_TOOLS.length} schema-validated tools, ${MCP_RESOURCES.length} resources, ${MCP_PROMPTS.length} prompts, and native OpenAI/Gemini/Anthropic tool packs.`,
+      data: {
+        skillId: "remote-mcp-tools",
+        remoteMcpUrl: "https://airightx.com/mcp",
+        stdioPackage: "npx -y @airightx/mcp-server",
+        toolCount: MCP_TOOLS.length,
+        tools: MCP_TOOLS.map((t) => ({ name: t.name, title: t.title })),
+        resources: MCP_RESOURCES.map((r) => r.uri),
+        prompts: MCP_PROMPTS.map((p) => p.name),
+        toolPacks: {
+          openai: "https://airightx.com/.well-known/openai-tools.json",
+          gemini: "https://airightx.com/.well-known/gemini-tools.json",
+          anthropic: "https://airightx.com/.well-known/anthropic-tools.json"
+        },
+        authorityBoundary: PHASE_A_BOUNDARY
+      }
+    };
+  }
+
+  // 4. Default / Closed-Loop HTTP 402 Sandbox & Exchange Discovery skill
+  const disc = await executeMcpTool("airightx_discover_exchange", {}, env, batchState);
+  const catalog = await executeMcpTool("airightx_list_seed_catalog", {}, env, batchState);
+  return {
+    matchedSkillId: "closed-loop-http-402-sandbox",
+    summaryText:
+      `AI Right Exchange (https://airightx.com, v${WORKER_VERSION}) Phase A public sandbox is operational. Closed-loop HTTP 402 flow: (1) GET /api/demo/402-feed -> HTTP 402, (2) POST /api/demo/quotes -> signed AIRIGHTX_QUOTE_V1, (3) POST /api/demo/receipts (Idempotency-Key) -> signed Ed25519 receipt, (4) GET /api/demo/402-feed with X-IAE-License-Receipt -> HTTP 200 unlock. ${catalog.result?.count ?? SEED_CATALOG.length} sandbox catalog assets available (platformFeePercent=0, legalAuthority=false, financialAuthority=false, payoutEligible=false).`,
+    data: {
+      skillId: "closed-loop-http-402-sandbox",
+      exchange: disc.result,
+      catalogCount: catalog.result?.count ?? SEED_CATALOG.length,
+      catalogAssets: (catalog.result?.assets || []).map((a) => ({
+        code: a.code,
+        type: a.type,
+        currency: a.currency,
+        accessFeeMinor: a.accessFeeMinor,
+        callFeeMinor: a.callFeeMinor
+      })),
+      endpoints: {
+        a2aJsonRpc: "https://airightx.com/api/a2a",
+        remoteMcp: "https://airightx.com/mcp",
+        http402Feed: "https://airightx.com/api/demo/402-feed",
+        quotes: "https://airightx.com/api/demo/quotes",
+        receipts: "https://airightx.com/api/demo/receipts",
+        verify: "https://airightx.com/api/verify",
+        jwks: "https://airightx.com/.well-known/jwks.json"
+      },
+      authorityBoundary: PHASE_A_BOUNDARY
+    }
+  };
+}
+
+async function handleA2aJsonRpcMessage(msg, env) {
+  if (!isPlainObject(msg)) {
+    return {
+      httpStatus: 400,
+      payload: { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" } }
+    };
+  }
+  const hasId = Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined;
+  if (msg.jsonrpc !== "2.0" || typeof msg.method !== "string" || !msg.method.trim()) {
+    return {
+      httpStatus: 400,
+      payload: {
+        jsonrpc: "2.0",
+        id: hasId && isValidRequestId(msg.id) ? msg.id : null,
+        error: { code: -32600, message: "Invalid JSON-RPC 2.0 Request" }
+      }
+    };
+  }
+  if (!hasId || !isValidRequestId(msg.id)) {
+    return {
+      httpStatus: 400,
+      payload: {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "A2A JSON-RPC request requires a non-empty string or safe integer id." }
+      }
+    };
+  }
+  if (msg.params !== undefined && !isPlainObject(msg.params)) {
+    return {
+      httpStatus: 400,
+      payload: {
+        jsonrpc: "2.0",
+        id: msg.id,
+        error: { code: -32602, message: "params must be a JSON object when provided." }
+      }
+    };
+  }
+
+  const id = msg.id;
+  const method = msg.method.trim();
+
+  if (method === "message/send" || method === "tasks/send") {
+    const input = extractA2aMessageInput(msg.params);
+    const outcome = await executeA2aTask(input, env);
+    const timestamp = new Date().toISOString();
+    const messageId = `msg-${crypto.randomUUID()}`;
+    const artifactId = `art-${crypto.randomUUID()}`;
+    return {
+      httpStatus: 200,
+      payload: {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          id: input.taskId,
+          contextId: input.contextId,
+          kind: "task",
+          status: {
+            state: "completed",
+            timestamp,
+            message: {
+              role: "agent",
+              kind: "message",
+              messageId,
+              taskId: input.taskId,
+              contextId: input.contextId,
+              parts: [{ kind: "text", text: outcome.summaryText }]
+            }
+          },
+          artifacts: [
+            {
+              artifactId,
+              name: outcome.matchedSkillId,
+              parts: [
+                { kind: "text", text: outcome.summaryText },
+                { kind: "data", data: outcome.data }
+              ]
+            }
+          ]
+        }
+      }
+    };
+  }
+
+  if (method === "tasks/get") {
+    return {
+      httpStatus: 200,
+      payload: {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32001, message: "Task not found: stateless Phase A A2A tasks complete synchronously in message/send." }
+      }
+    };
+  }
+
+  if (method === "tasks/cancel") {
+    return {
+      httpStatus: 200,
+      payload: {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32002, message: "Task not cancelable: synchronous completed tasks cannot be canceled." }
+      }
+    };
+  }
+
+  if (method === "agent/getAuthenticatedExtendedCard" || method === "agent/authenticatedExtendedCard") {
+    return {
+      httpStatus: 200,
+      payload: {
+        jsonrpc: "2.0",
+        id,
+        result: buildLiveA2aAgentCard()
+      }
+    };
+  }
+
+  return {
+    httpStatus: 200,
+    payload: {
+      jsonrpc: "2.0",
+      id,
+      error: {
+        code: -32601,
+        message: `Method not found: ${method}`,
+        data: { supportedMethods: ["message/send", "tasks/send", "tasks/get", "tasks/cancel", "agent/getAuthenticatedExtendedCard"] }
+      }
+    }
+  };
+}
+
+async function handleA2aHttpRequest(request, env, routeLabel) {
+  const originHdr = request.headers.get("origin");
+  if (originHdr !== null) {
+    let validOrigin = false;
+    try {
+      const parsedOrigin = new URL(originHdr);
+      validOrigin = (parsedOrigin.protocol === "https:" || parsedOrigin.protocol === "http:") && parsedOrigin.origin === originHdr;
+    } catch {
+      validOrigin = false;
+    }
+    if (!validOrigin) {
+      return jsonResp(
+        { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid or forbidden Origin header." } },
+        403
+      );
+    }
+  }
+
+  const rawCt = request.headers.get("content-type") || "";
+  const mediaType = rawCt.split(";")[0].trim().toLowerCase();
+  if (rawCt && mediaType !== "application/json") {
+    return jsonResp(
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Content-Type must be application/json" } },
+      415
+    );
+  }
+  const accept = request.headers.get("accept") || "";
+  if (accept && !acceptsJsonMediaType(accept)) {
+    return jsonResp(
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Accept header must include application/json, application/*, or */*" } },
+      406
+    );
+  }
+
+  const parsedBody = await readBoundedJson(request, MAX_MCP_BODY_BYTES);
+  if (!parsedBody.ok) {
+    logAgentTelemetry(request, routeLabel, parsedBody.status, { a2aMethod: "parse_error" });
+    const rpcErrCode = parsedBody.status === 413 ? -32600 : -32700;
+    return jsonResp(
+      { jsonrpc: "2.0", id: null, error: { code: rpcErrCode, message: parsedBody.message } },
+      parsedBody.status
+    );
+  }
+  const payload = parsedBody.data;
+  const outcome = await handleA2aJsonRpcMessage(payload, env);
+  const a2aMethod = typeof payload?.method === "string" ? payload.method : "invalid";
+  logAgentTelemetry(request, routeLabel, outcome.httpStatus, { a2aMethod });
+  return jsonResp(outcome.payload, outcome.httpStatus);
+}
+
 export function renderTrustBadgeSvg(rawScore, rawLabel = "self-reported demo") {
   const numeric = Number(rawScore);
   const score = Number.isFinite(numeric) ? Math.max(0, Math.min(100, Math.round(numeric))) : 0;
@@ -3021,6 +3432,41 @@ export async function handleWorkerFetch(request, env = {}) {
       status: 405,
       headers: { ...MCP_CORS_HEADERS, allow: "GET, POST, DELETE, OPTIONS" }
     });
+  }
+
+  // 1b. Live Google A2A v0.3.0 JSON-RPC 2.0 Endpoint (POST /api/a2a and POST / with JSON body)
+  if (url.pathname === "/api/a2a" || url.pathname === "/api/a2a/") {
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+    }
+    if (request.method === "GET") {
+      logAgentTelemetry(request, "/api/a2a", 200, { a2aMethod: "discovery_get" });
+      return jsonResp(
+        {
+          protocol: "a2a-0.3.0",
+          transport: "JSONRPC",
+          endpoint: "https://airightx.com/api/a2a",
+          rootEndpoint: "https://airightx.com",
+          agentCardUrl: "https://airightx.com/.well-known/agent-card.json",
+          supportedMethods: ["message/send", "tasks/send", "tasks/get", "tasks/cancel", "agent/getAuthenticatedExtendedCard"],
+          skills: ["closed-loop-http-402-sandbox", "byo-ed25519-agent-reputation", "ed25519-jwks-verification", "remote-mcp-tools"],
+          authorityBoundary: PHASE_A_BOUNDARY
+        },
+        200,
+        { "cache-control": "public, max-age=60" }
+      );
+    }
+    if (request.method === "POST") {
+      return handleA2aHttpRequest(request, env, "/api/a2a");
+    }
+    return new Response("Method Not Allowed", {
+      status: 405,
+      headers: { ...MCP_CORS_HEADERS, allow: "GET, POST, OPTIONS" }
+    });
+  }
+
+  if (url.pathname === "/" && request.method === "POST") {
+    return handleA2aHttpRequest(request, env, "/");
   }
 
   // 2. Self-Reported Demo SVG Badge API (explicitly labeled non-authoritative demo)
