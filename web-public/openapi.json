@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AI Right Exchange (airightx.com) Public Sandbox & Discovery API",
-    "version": "0.2.5",
+    "version": "0.2.6",
     "summary": "Live Cloudflare Workers ($0/mo) public sandbox: Remote Streamable HTTP MCP, closed-loop HTTP 402 -> Quote -> Ed25519 Receipt -> HTTP 200 unlock with SQLite Durable Object idempotency/quota, JWKS verifier, and @airightx/gate-402@0.2.2 machine spec.",
     "description": "Every endpoint listed in this specification is 100% live on https://airightx.com (Cloudflare Workers Free Tier + SQLite Durable Objects). Phase A non-binding simulation boundary: platformFeePercent=0, legalAuthority=false, financialAuthority=false, payoutEligible=false. Planned private multi-tenant /v1/* clearing APIs (api.airightx.com) are not publicly deployed yet and are intentionally excluded from this live OpenAPI contract.",
     "contact": {

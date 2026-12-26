@@ -1,13 +1,16 @@
-"""Zero-dependency Python buyer-side HTTP 402 agent client for AI Right Exchange.
+"""Zero-dependency Python buyer-side HTTP 402 & BYO-Ed25519 agent client for AI Right Exchange.
 
 Works out of the box on Python 3.10+ using only the standard library (`urllib`,
-`json`, `uuid`, `time`) with arbitrary-precision integer minor units (no floats
-for money) and built-in SpendGuard wallet-draining protection.
+`json`, `hashlib`, `os`, `uuid`, `time`, `datetime`) with arbitrary-precision
+integer minor units (no floats for money), built-in SpendGuard wallet-draining
+protection, and 1-line zero-custody BYO-Ed25519 Proof-of-Possession registration.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
 import json
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -16,9 +19,12 @@ from urllib.parse import quote as url_quote, urljoin, urlparse
 from urllib.request import Request, urlopen
 import uuid
 
-AIRIGHTX_PYTHON_SDK_VERSION = "0.1.0"
+from ._ed25519 import b64url_encode, generate_seed, public_key_from_seed, sign as ed25519_sign
+
+AIRIGHTX_PYTHON_SDK_VERSION = "0.2.0"
 DEFAULT_EXCHANGE_BASE_URL = "https://airightx.com"
 TWENTY_FOUR_HOURS_SEC = 24 * 60 * 60
+AGENT_REGISTER_SIGNING_DOMAIN = b"AIRIGHTX_AGENT_REGISTER_V1\x00"
 
 
 class SpendGuardError(RuntimeError):
@@ -58,6 +64,17 @@ class _CachedReceipt:
 TransportFn = Callable[[str, str, Dict[str, str], Optional[bytes], float], Tuple[int, Dict[str, str], bytes]]
 
 
+def _canonical_json(obj: Any) -> str:
+    """Deterministic canonical JSON matching AI Right Exchange JCS key ordering."""
+    return json.dumps(obj, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+
+
+def _iso_utc_millis() -> str:
+    """ISO-8601 UTC timestamp with exact 3 millisecond digits matching JS Date.toISOString()."""
+    now = datetime.now(timezone.utc)
+    return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+
+
 def _default_transport(
     method: str,
     url: str,
@@ -76,7 +93,7 @@ def _default_transport(
 
 
 class AirightxAgentClient:
-    """Drop-in Python HTTP 402 client for LangGraph, CrewAI, AutoGen, and custom AI agents."""
+    """Drop-in Python HTTP 402 + BYO-Ed25519 client for LangGraph, CrewAI, AutoGen, and custom AI agents."""
 
     def __init__(
         self,
@@ -84,6 +101,10 @@ class AirightxAgentClient:
         exchange_base_url: str = DEFAULT_EXCHANGE_BASE_URL,
         agent_id: str = "python-airightx-agent",
         tenant_id: str = "sandbox-tenant-default",
+        framework: str = "python-sdk",
+        capabilities: Tuple[str, ...] = ("http-402", "mcp", "a2a"),
+        auto_register: bool = False,
+        ed25519_seed: Optional[bytes] = None,
         default_call_count: int = 10,
         default_territory: str = "US",
         spend_guard: Optional[SpendGuardConfig] = None,
@@ -94,6 +115,9 @@ class AirightxAgentClient:
         self.exchange_base_url = exchange_base_url.rstrip("/")
         self.agent_id = agent_id
         self.tenant_id = tenant_id
+        self.framework = framework
+        self.capabilities = tuple(capabilities)
+        self.auto_register = bool(auto_register)
         self.default_call_count = max(1, int(default_call_count))
         self.default_territory = default_territory.upper()
         self.spend_guard = spend_guard or SpendGuardConfig()
@@ -102,6 +126,80 @@ class AirightxAgentClient:
         self._transport: TransportFn = transport or _default_transport
         self._receipt_cache: Dict[str, _CachedReceipt] = {}
         self._spend_log: List[Tuple[float, int, str]] = []
+        self._ed25519_seed: Optional[bytes] = bytes(ed25519_seed) if ed25519_seed is not None else None
+        self.public_key_jwk: Optional[Dict[str, str]] = None
+        self.public_key_sha256: Optional[str] = None
+        self.registered: bool = False
+
+    def _ensure_local_identity(self) -> Tuple[bytes, Dict[str, str], str]:
+        """Generate or reuse local non-custodial Ed25519 keypair (seed never leaves this process)."""
+        if self._ed25519_seed is None:
+            self._ed25519_seed = generate_seed()
+        if self.public_key_jwk is None or self.public_key_sha256 is None:
+            pub_bytes = public_key_from_seed(self._ed25519_seed)
+            jwk = {"crv": "Ed25519", "kty": "OKP", "x": b64url_encode(pub_bytes)}
+            jwk_canonical = _canonical_json(jwk)
+            self.public_key_jwk = jwk
+            self.public_key_sha256 = hashlib.sha256(jwk_canonical.encode("utf-8")).hexdigest()
+        return self._ed25519_seed, self.public_key_jwk, self.public_key_sha256
+
+    def register_agent(
+        self,
+        *,
+        framework: Optional[str] = None,
+        capabilities: Optional[Tuple[str, ...]] = None,
+        force: bool = False,
+    ) -> AirightxResponse:
+        """One-line zero-custody BYO-Ed25519 Proof-of-Possession registration on airightx.com.
+
+        Generates a local Ed25519 keypair (never sent to server), computes the
+        domain-separated AIRIGHTX_AGENT_REGISTER_V1 Proof-of-Possession signature,
+        and registers this agent so 402 transactions accrue an observed scorecard.
+        """
+        if self.registered and not force:
+            return AirightxResponse(
+                status=200,
+                headers={},
+                body={
+                    "status": "ALREADY_REGISTERED_LOCALLY",
+                    "agentId": self.agent_id,
+                    "publicKeySha256": self.public_key_sha256,
+                    "scorecardUrl": f"{self.exchange_base_url}/api/demo/agents/{url_quote(self.agent_id, safe='')}/scorecard",
+                },
+            )
+
+        seed, pub_jwk, pub_sha256 = self._ensure_local_identity()
+        eff_framework = (framework or self.framework or "python-sdk").strip()
+        eff_caps = list(capabilities if capabilities is not None else self.capabilities)[:8]
+        issued_at = _iso_utc_millis()
+
+        pop_canonical = _canonical_json(
+            {
+                "agentId": self.agent_id,
+                "framework": eff_framework,
+                "issuedAt": issued_at,
+                "publicKeySha256": pub_sha256,
+            }
+        )
+        sig_bytes = ed25519_sign(seed, AGENT_REGISTER_SIGNING_DOMAIN + pop_canonical.encode("utf-8"))
+        pop_sig_b64url = b64url_encode(sig_bytes)
+
+        reg_url = f"{self.exchange_base_url}/api/demo/agents/register"
+        status, headers, body = self._json_request(
+            "POST",
+            reg_url,
+            payload={
+                "agentId": self.agent_id,
+                "framework": eff_framework,
+                "capabilities": eff_caps,
+                "publicKeyJwk": pub_jwk,
+                "issuedAt": issued_at,
+                "proofOfPossessionSignature": pop_sig_b64url,
+            },
+        )
+        if status in (200, 201):
+            self.registered = True
+        return AirightxResponse(status=status, headers=headers, body=body)
 
     def _assert_safe_url(self, raw_url: str) -> str:
         parsed = urlparse(raw_url)
@@ -161,6 +259,8 @@ class AirightxAgentClient:
     ) -> AirightxResponse:
         """Fetch an HTTP 402 protected resource with automatic SpendGuard-enforced negotiation."""
         self._assert_safe_url(url)
+        if self.auto_register and not self.registered:
+            self.register_agent()
         key = self._cache_key(url)
         now = time.time()
         cached = self._receipt_cache.get(key)

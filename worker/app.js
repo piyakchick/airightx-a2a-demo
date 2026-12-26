@@ -33,7 +33,7 @@ import {
 } from "../packages/gate-402/index.mjs";
 
 export { PHASE_A_BOUNDARY };
-export const WORKER_VERSION = "0.2.5";
+export const WORKER_VERSION = "0.2.6";
 export const STDIO_MCP_SERVER_VERSION = "0.2.5";
 export const DEMO_ASSET_ID = "11111111-1111-4111-8111-111111111111";
 export const DEMO_POLICY_ID = "22222222-2222-4222-8222-222222222222";

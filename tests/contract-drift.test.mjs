@@ -29,8 +29,8 @@ const agentRoot = readJson("web-public/.well-known/agent.json");
 const mcpDiscovery = readJson("web-public/.well-known/mcp.json");
 const openApi = readJson("web-public/openapi.json");
 
-assert.equal(WORKER_VERSION, "0.2.5");
-assert.equal(MCP_SERVER_VERSION, "0.2.5");
+assert.equal(WORKER_VERSION, "0.2.6");
+assert.equal(MCP_SERVER_VERSION, "0.2.6");
 assert.equal(GATE_402_VERSION, "0.2.2");
 assert.equal(rootPkg.version, WORKER_VERSION);
 assert.equal(mcpPkg.version, MCP_SERVER_VERSION);
@@ -59,9 +59,9 @@ assert.equal(existsSync(join(ROOT, "packages/agent-fetch/LICENSE")), true);
 assert.equal(existsSync(join(ROOT, "packages/python-sdk/LICENSE")), true);
 assert.equal(existsSync(join(ROOT, "mcp-server/LICENSE")), true);
 
-// 2. Exact tool count & tool name parity (11 remote + 13 stdio)
+// 2. Exact tool count & tool name parity (11 remote + 14 stdio)
 assert.equal(MCP_TOOLS.length, 11);
-assert.equal(STDIO_TOOLS.length, 13);
+assert.equal(STDIO_TOOLS.length, 14);
 assert.ok(MCP_TOOLS.every((t) => t.outputSchema && t.outputSchema.type === "object"), "Every Remote MCP tool must expose outputSchema!");
 assert.ok(STDIO_TOOLS.every((t) => t.outputSchema && t.outputSchema.type === "object"), "Every stdio MCP tool must expose outputSchema!");
 assert.equal(agentCard.cryptoAgility.liveEdgeTlsKex, "X25519MLKEM768");

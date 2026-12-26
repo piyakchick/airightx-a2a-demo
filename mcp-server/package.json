@@ -1,6 +1,6 @@
 {
   "name": "@airightx/mcp-server",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "mcpName": "com.airightx/mcp-server",
   "description": "Official Model Context Protocol (MCP) server for AI Right Exchange (https://airightx.com): A2A v0.3 discovery, DNS-hardened HTTP 402 probing, read-only-by-default fail-closed tenant tools, and MarketBench-inspired calibration heuristics.",
   "type": "module",
@@ -8,7 +8,7 @@
   "homepage": "https://airightx.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/seoyeongjang/airightx-a2a-demo.git"
+    "url": "https://github.com/piyakchick/airightx-a2a-demo.git"
   },
   "keywords": [
     "mcp",

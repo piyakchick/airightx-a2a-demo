@@ -17,6 +17,7 @@
  *   7. Canonical realpathSync.native CLI entry detection (POSIX symlinks + Windows drive-case & junctions).
  */
 
+import { createHash, generateKeyPairSync, sign as ed25519Sign } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { realpathSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -25,7 +26,7 @@ import { isIP } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const MCP_SERVER_VERSION = "0.2.5";
+export const MCP_SERVER_VERSION = "0.2.6";
 
 const SERVER_INFO = Object.freeze({
   name: "airightx-mcp-server",
@@ -57,7 +58,7 @@ const REQUEST_TIMEOUT_MS = Number.isFinite(RAW_TIMEOUT_MS)
   : 10_000;
 
 const AUTHORITY_BOUNDARY = Object.freeze({
-  mcpAdapterMode: "STDIO_V0_2_5",
+  mcpAdapterMode: "STDIO_V0_2_6",
   readOnlyLocked: READ_ONLY_MODE,
   platformFeePercent: 0,
   legalAuthority: false,
@@ -336,8 +337,55 @@ export const TOOLS = Object.freeze([
       additionalProperties: false
     },
     annotations: { title: "Fetch Observed Phase A BYO-Ed25519 Agent Reputation Scorecard", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "airightx_register_agent",
+    title: "One-Click Local BYO-Ed25519 Agent Registration (Non-Custodial)",
+    description:
+      "Public Phase A sandbox one-click identity registration against https://airightx.com/api/demo/agents/register: generates a local non-custodial Ed25519 keypair in process memory (private key never leaves local host or outputs), signs the AIRIGHTX_AGENT_REGISTER_V1 Proof-of-Possession challenge, and registers the agent to accrue an observed reputation scorecard.",
+    inputSchema: {
+      type: "object",
+      required: ["agentId"],
+      properties: {
+        agentId: { type: "string", minLength: 3, maxLength: 64, pattern: "^[A-Za-z0-9._:-]{3,64}$" },
+        framework: { type: "string", minLength: 1, maxLength: 48, default: "mcp-stdio-agent" },
+        capabilities: {
+          type: "array",
+          maxItems: 8,
+          items: { type: "string", minLength: 1, maxLength: 32, pattern: "^[A-Za-z0-9._:-]{1,32}$" }
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: { title: "One-Click Local BYO-Ed25519 Agent Registration", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }
 ].map((tool) => Object.freeze({ ...tool, outputSchema: { type: "object", additionalProperties: true } })));
+
+const localAgentIdentityCache = new Map();
+
+function canonicalizeSimpleObject(obj) {
+  const sorted = {};
+  for (const k of Object.keys(obj).sort()) {
+    sorted[k] = obj[k];
+  }
+  return JSON.stringify(sorted);
+}
+
+function getOrCreateLocalAgentKeypair(agentId) {
+  const existing = localAgentIdentityCache.get(agentId);
+  if (existing) return existing;
+  const kp = generateKeyPairSync("ed25519");
+  const exported = kp.publicKey.export({ format: "jwk" });
+  const publicKeyJwk = { crv: "Ed25519", kty: "OKP", x: exported.x };
+  const publicKeySha256 = createHash("sha256").update(canonicalizeSimpleObject(publicKeyJwk), "utf8").digest("hex");
+  const entry = { privateKey: kp.privateKey, publicKeyJwk, publicKeySha256 };
+  if (localAgentIdentityCache.size >= 64) {
+    const oldestKey = localAgentIdentityCache.keys().next().value;
+    if (oldestKey !== undefined) localAgentIdentityCache.delete(oldestKey);
+  }
+  localAgentIdentityCache.set(agentId, entry);
+  return entry;
+}
 
 const STDIO_RESOURCES = Object.freeze([
   Object.freeze({
@@ -968,6 +1016,50 @@ async function apiRequest(method, path, { authenticated = true, baseUrlOverride 
   }
 }
 
+async function fetchJson(targetUrl, init = {}, { includeAuth = false } = {}) {
+  const parsedUrl = new URL(targetUrl);
+  validateConfiguredBaseUrl(parsedUrl.origin);
+  const headers = {
+    accept: "application/json",
+    "user-agent": `airightx-mcp-server/${SERVER_INFO.version}`,
+    ...(init.headers || {})
+  };
+  if (includeAuth && BEARER_TOKEN && TENANT_ID) {
+    headers.authorization = `Bearer ${BEARER_TOKEN}`;
+    headers["x-tenant-id"] = TENANT_ID;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(targetUrl, {
+      method: init.method || "GET",
+      redirect: "manual",
+      headers,
+      body: init.body,
+      signal: controller.signal
+    });
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel?.();
+      throw new Error(`HTTP_REDIRECT_BLOCKED: Unexpected ${response.status} redirect from ${targetUrl}`);
+    }
+    const rawText = await readBoundedResponseText(response, MAX_HTTP_RESPONSE_BYTES);
+    let parsed;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      parsed = { rawText: rawText.slice(0, 512) };
+    }
+    return {
+      ok: response.ok,
+      status: response.status,
+      headers: response.headers,
+      body: parsed
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchTenantAuditSummary() {
   if (!RAW_PRIVATE_API_BASE_URL || !BEARER_TOKEN || !TENANT_ID) {
     return { fetched: false, totalEvents: 0, evaluationAllowCount: 0, evaluationDenyCount: 0, settlementCount: 0, disputeAcceptedCount: 0 };
@@ -1387,6 +1479,54 @@ async function handleToolCall(name, safeArgs, batchState = null) {
       };
     }
 
+    case "airightx_register_agent": {
+      const agentId = safeArgs.agentId.trim();
+      const framework = (safeArgs.framework || "mcp-stdio-agent").trim();
+      const capabilities = Array.isArray(safeArgs.capabilities) && safeArgs.capabilities.length > 0
+        ? safeArgs.capabilities.map((c) => c.trim()).slice(0, 8)
+        : ["http-402", "mcp", "a2a"];
+      const identity = getOrCreateLocalAgentKeypair(agentId);
+      const issuedAt = new Date().toISOString();
+      const popCanonical = canonicalizeSimpleObject({
+        agentId,
+        framework,
+        issuedAt,
+        publicKeySha256: identity.publicKeySha256
+      });
+      const sigBytes = ed25519Sign(
+        null,
+        Buffer.from(`AIRIGHTX_AGENT_REGISTER_V1\0${popCanonical}`, "utf8"),
+        identity.privateKey
+      );
+      const proofOfPossessionSignature = sigBytes.toString("base64url");
+      const regRes = await fetchJson(
+        `${PUBLIC_BASE_URL}/api/demo/agents/register`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            agentId,
+            framework,
+            capabilities,
+            publicKeyJwk: identity.publicKeyJwk,
+            issuedAt,
+            proofOfPossessionSignature
+          })
+        },
+        { includeAuth: false }
+      );
+      return {
+        isError: !regRes.ok,
+        data: {
+          httpStatus: regRes.status,
+          nonCustodialLocalKeyOnly: true,
+          publicKeySha256: identity.publicKeySha256,
+          ...(typeof regRes.body === "object" && regRes.body ? regRes.body : { raw: regRes.body }),
+          authorityBoundary: AUTHORITY_BOUNDARY
+        }
+      };
+    }
+
     default:
       return null;
   }
@@ -1525,8 +1665,8 @@ async function processSingleMessage(msg, batchState = null) {
         jsonrpc: "2.0",
         id: msg.id,
         result: {
-          description: "Register a BYO-Ed25519 agent identity.",
-          messages: [{ role: "user", content: { type: "text", text: `Register '${aid}' at ${PUBLIC_BASE_URL}/api/demo/agents/register using Proof-of-Possession, then call airightx_get_agent_scorecard(agentId="${aid}").` } }]
+          description: "One-click non-custodial BYO-Ed25519 agent self-registration.",
+          messages: [{ role: "user", content: { type: "text", text: `Call airightx_register_agent(agentId="${aid}") for 1-step non-custodial Ed25519 registration, complete a 402 transaction with buyerAgentId="${aid}", then inspect airightx_get_agent_scorecard(agentId="${aid}").` } }]
         }
       };
     }

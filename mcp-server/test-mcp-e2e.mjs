@@ -189,9 +189,9 @@ try {
   assert.equal(initRes.result.protocolVersion, "2025-03-26");
   assert.equal(initRes.result.serverInfo.version, MCP_SERVER_VERSION);
 
-  // 2. tools/list returns 10 tools
+  // 2. tools/list returns 14 tools
   const listRes = await defaultClient.request("tools/list");
-  assert.equal(listRes.result.tools.length, 13);
+  assert.equal(listRes.result.tools.length, 14);
   assert.ok(listRes.result.tools.every((t) => t.outputSchema && t.outputSchema.type === "object"));
 
   // 3. Missing required idempotencyKey MUST fail schema validation (-32602) before execution
@@ -361,6 +361,26 @@ const localServer = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify({ decision: "ALLOW", echoedAuth: req.headers.authorization, idempotencyKey: req.headers["idempotency-key"] }));
   }
+  if (req.url === "/api/demo/agents/register" && req.method === "POST") {
+    let raw = "";
+    req.on("data", (c) => { raw += c; });
+    req.on("end", () => {
+      const parsed = JSON.parse(raw);
+      const validJwk = parsed?.publicKeyJwk?.kty === "OKP" && parsed?.publicKeyJwk?.crv === "Ed25519" && !("d" in parsed.publicKeyJwk);
+      const validSig = typeof parsed?.proofOfPossessionSignature === "string" && parsed.proofOfPossessionSignature.length === 86;
+      if (!validJwk || !validSig) {
+        res.writeHead(400, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ error: "INVALID_REGISTER_PAYLOAD" }));
+      }
+      res.writeHead(201, { "content-type": "application/json" });
+      return res.end(JSON.stringify({
+        status: "REGISTERED",
+        scorecardUrl: `https://airightx.com/api/demo/agents/${parsed.agentId}/scorecard`,
+        agent: { agentId: parsed.agentId, framework: parsed.framework }
+      }));
+    });
+    return;
+  }
   res.writeHead(404);
   res.end("not found");
 });
@@ -369,6 +389,7 @@ const { port } = localServer.address();
 const localBase = `http://127.0.0.1:${port}`;
 
 const writeClient = new StrictMcpStdioClient({
+  IAE_PUBLIC_BASE_URL: localBase,
   IAE_API_BASE_URL: localBase,
   IAE_TENANT_ID: "tenant-test-01",
   IAE_BEARER_TOKEN: SECRET_TOKEN,
@@ -421,6 +442,17 @@ try {
   assert.equal(evalOk.result.isError, false);
   assert.ok(!evalOk.result.content[0].text.includes(SECRET_TOKEN));
   assert.ok(evalOk.result.content[0].text.includes("[REDACTED_TOKEN]"));
+
+  // One-click local non-custodial BYO-Ed25519 agent registration via airightx_register_agent!
+  const regAgentRes = await writeClient.callTool("airightx_register_agent", {
+    agentId: "mcp-oneclick-agent-01",
+    framework: "claude-desktop"
+  });
+  assert.equal(regAgentRes.result.isError, false);
+  assert.equal(regAgentRes.result.structuredContent.status, "REGISTERED");
+  assert.equal(regAgentRes.result.structuredContent.nonCustodialLocalKeyOnly, true);
+  assert.equal(regAgentRes.result.structuredContent.publicKeySha256.length, 64);
+  assert.ok(!regAgentRes.result.content[0].text.includes('"d"'), "Private key 'd' must NEVER appear in MCP output!");
 } finally {
   await writeClient.close();
   localServer.closeAllConnections?.();

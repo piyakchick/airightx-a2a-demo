@@ -1,13 +1,13 @@
 {
   "name": "airightx-a2a-demo",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
-  "description": "Open-source Phase A public sandbox for airightx.com: Cloudflare Workers + SQLite Durable Objects closed-loop HTTP 402 gate, domain-separated Ed25519 receipts, BYO-Ed25519 agent reputation scorecards, Remote Streamable HTTP MCP (11 tools + Resources + Prompts), @airightx/gate-402, @airightx/agent-fetch, Python airightx SDK, and @airightx/mcp-server (13 tools).",
+  "description": "Open-source Phase A public sandbox for airightx.com: Cloudflare Workers + SQLite Durable Objects closed-loop HTTP 402 gate, domain-separated Ed25519 receipts, BYO-Ed25519 agent reputation scorecards, Google A2A v0.3.0, Remote Streamable HTTP MCP (11 tools + Resources + Prompts), @airightx/gate-402, @airightx/agent-fetch, Python airightx SDK (0.2.0), and @airightx/mcp-server (14 tools).",
   "homepage": "https://airightx.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/seoyeongjang/airightx-a2a-demo.git"
+    "url": "https://github.com/piyakchick/airightx-a2a-demo.git"
   },
   "scripts": {
     "demo": "node ./examples/standalone-a2a-demo.mjs",

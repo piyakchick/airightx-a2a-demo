@@ -24,7 +24,7 @@
     "organization": "AI Right Exchange (airightx.com)",
     "url": "https://airightx.com"
   },
-  "version": "0.2.5",
+  "version": "0.2.6",
   "additionalInterfaces": [
     {
       "transport": "JSONRPC",
@@ -66,10 +66,10 @@
     "http402LicenseDiscovery": true,
     "agentContentNegotiation": ["text/markdown", "application/json"],
     "byoEd25519AgentScorecards": true,
-    "mcpServerPackage": "@airightx/mcp-server@0.2.5",
+    "mcpServerPackage": "@airightx/mcp-server@0.2.6",
     "gate402Package": "@airightx/gate-402@0.2.2",
     "agentFetchPackage": "@airightx/agent-fetch@0.1.0",
-    "pythonSdkPackage": "airightx@0.1.0"
+    "pythonSdkPackage": "airightx@0.2.0"
   },
   "securitySchemes": {
     "sandboxPublic": {
